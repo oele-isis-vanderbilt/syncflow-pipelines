@@ -13,7 +13,7 @@ from typing import Callable, Awaitable
 import aio_pika
 from aio_pika.abc import AbstractIncomingMessage
 
-from syncflow import ProjectClient
+from syncflow.project_client import ProjectClient
 from syncflow.models import (
     RegisterDeviceRequest,
     TokenRequest,
@@ -150,14 +150,10 @@ class SyncFlowService:
         )
         self._channel = await self._connection.channel()
 
-        # Declare exchange (should already exist, but declare to be safe)
+        # Get reference to existing exchange (passive=True means don't create, just get)
         exchange_name = self._device.session_notification_exchange_name
         if exchange_name:
-            exchange = await self._channel.declare_exchange(
-                exchange_name,
-                aio_pika.ExchangeType.TOPIC,
-                durable=True,
-            )
+            exchange = await self._channel.get_exchange(exchange_name)
 
             # Declare and bind queue for this device
             queue_name = f"stt-agent-{self._device.id}"
