@@ -207,7 +207,7 @@ Transcripts are published to the `agent-artifacts` LiveKit topic as JSON:
 
 ## License
 
-MIT
+[MIT](./LICENSE)
 
 ---
 
