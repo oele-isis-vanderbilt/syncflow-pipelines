@@ -9,6 +9,8 @@ dependencies = [
     "pydantic-settings>=2.0",
     "typer>=0.9",
     "rich>=13.0",
+    "aio-pika>=9.0",
+    "syncflow",
 ]
 
 [project.scripts]
@@ -17,3 +19,6 @@ syncflow-tts = "syncflow_tts.cli:main"
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
+
+[tool.uv.sources]
+syncflow = { git = "https://github.com/oele-isis-vanderbilt/syncflow-python-client.git" }

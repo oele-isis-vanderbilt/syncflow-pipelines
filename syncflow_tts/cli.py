@@ -18,7 +18,9 @@ from rich.console import Console
 from rich.table import Table
 
 from .agent import TranscriptionAgent, create_entrypoint
-from .config import AppConfig, load_config
+from .config import AppConfig, SyncFlowConfig, load_config
+from .syncflow_agent import SyncFlowAgentRunner
+from .syncflow_service import SyncFlowService
 
 app = typer.Typer(
     name="syncflow-tts",
@@ -195,6 +197,137 @@ def _run_explicit_mode(config: AppConfig, room_name: str) -> None:
                 await task
             except asyncio.CancelledError:
                 pass
+
+    try:
+        asyncio.run(run())
+    except KeyboardInterrupt:
+        pass
+
+
+@app.command("listen-session")
+def listen_session(
+    env_file: str = typer.Option(
+        ".env",
+        "--env-file",
+        "-e",
+        help="Path to environment file",
+    ),
+    participants: str | None = typer.Option(
+        None,
+        "--participants",
+        "-p",
+        help="Override PARTICIPANTS env var (comma-separated identities)",
+    ),
+    device_name: str | None = typer.Option(
+        None,
+        "--device-name",
+        "-d",
+        help="Override SYNCFLOW_DEVICE_NAME env var",
+    ),
+    device_group: str | None = typer.Option(
+        None,
+        "--device-group",
+        "-g",
+        help="Override SYNCFLOW_DEVICE_GROUP env var",
+    ),
+    log_level: str = typer.Option(
+        "INFO",
+        "--log-level",
+        "-l",
+        help="Logging level (DEBUG, INFO, WARNING, ERROR)",
+    ),
+) -> None:
+    """Start STT agent in SyncFlow service mode with RabbitMQ.
+
+    This mode:
+    1. Registers as a device with SyncFlow API on startup
+    2. Listens to RabbitMQ for session notifications
+    3. Generates tokens via SyncFlow API for each session
+    4. Spawns transcription agents for active sessions
+    5. Cleans up (deletes device) on shutdown
+
+    Requires SYNCFLOW_* and RABBITMQ_URL environment variables.
+    """
+    config = _load_and_validate_config(env_file)
+    if config is None:
+        raise typer.Exit(1)
+
+    # Apply CLI overrides
+    overrides: dict[str, str] = {}
+    if participants:
+        overrides["participants"] = participants
+    if device_name:
+        overrides["syncflow_device_name"] = device_name
+    if device_group:
+        overrides["syncflow_device_group"] = device_group
+
+    if overrides:
+        config = AppConfig(**{**config.model_dump(), **overrides})
+
+    # Get SyncFlow config
+    syncflow_config = config.get_syncflow_config()
+    if syncflow_config is None:
+        console.print(
+            "[red]Error:[/red] SyncFlow configuration incomplete. "
+            "Set SYNCFLOW_SERVER_URL, SYNCFLOW_PROJECT_ID, SYNCFLOW_API_KEY, "
+            "SYNCFLOW_API_SECRET, and RABBITMQ_URL environment variables."
+        )
+        raise typer.Exit(1)
+
+    # Validate participants list
+    participant_list = config.get_participant_list()
+    if not participant_list:
+        console.print(
+            "[red]Error:[/red] No participants specified. "
+            "Set PARTICIPANTS env var or use --participants flag."
+        )
+        raise typer.Exit(1)
+
+    _setup_logging(log_level)
+
+    console.print("[green]Configuration loaded successfully[/green]")
+    console.print("  Mode: SyncFlow Service (RabbitMQ)")
+    console.print(f"  SyncFlow Server: {syncflow_config.server_url}")
+    console.print(f"  Device Name: {syncflow_config.device_name}")
+    console.print(f"  Device Group: {syncflow_config.device_group}")
+    console.print(f"  Riva Server: {config.riva_server}")
+    console.print(f"  Language: {config.riva_language_code}")
+    console.print(f"  Participants: {', '.join(participant_list)}")
+    console.print()
+
+    console.print("[cyan]Starting SyncFlow service...[/cyan]")
+    _run_syncflow_mode(config, syncflow_config)
+
+
+def _run_syncflow_mode(config: AppConfig, syncflow_config: SyncFlowConfig) -> None:
+    """Run the agent in SyncFlow service mode (RabbitMQ listening)."""
+
+    # Create agent runner
+    agent_runner = SyncFlowAgentRunner(config)
+
+    # Create agent factory function
+    async def agent_factory(token: str, livekit_url: str, room_name: str) -> None:
+        await agent_runner.run_with_token(token, livekit_url, room_name)
+
+    # Create service
+    service = SyncFlowService(
+        syncflow_config=syncflow_config,
+        app_config=config,
+        agent_factory=agent_factory,
+    )
+
+    async def run() -> None:
+        # Handle graceful shutdown
+        loop = asyncio.get_running_loop()
+
+        def signal_handler() -> None:
+            console.print("\n[yellow]Shutting down SyncFlow service...[/yellow]")
+            service.request_shutdown()
+
+        for sig in (signal.SIGINT, signal.SIGTERM):
+            loop.add_signal_handler(sig, signal_handler)
+
+        await service.start()
 
     try:
         asyncio.run(run())

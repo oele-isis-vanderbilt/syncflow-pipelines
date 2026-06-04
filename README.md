@@ -7,9 +7,10 @@ A LiveKit STT (Speech-to-Text) transcription service using NVIDIA Riva for real-
 - **Real-time transcription** of LiveKit room participants using NVIDIA Riva STT
 - **Participant filtering** - transcribe only specific participants by identity
 - **Dynamic participant monitoring** - automatically handles participants joining/leaving
-- **Two operation modes**:
+- **Three operation modes**:
   - **Worker mode**: Registers with LiveKit and waits for job dispatch
   - **Explicit mode**: Joins a specific room directly
+  - **SyncFlow service mode**: Listens to RabbitMQ for session notifications, uses SyncFlow API for token generation
 - **Standardized artifact output** - publishes transcripts to `agent-artifacts` topic with comprehensive metadata
 - **LiveKit track timestamps** - precise timing synchronization with audio streams
 
@@ -23,6 +24,15 @@ uv sync
 pip install -e .
 ```
 
+### SyncFlow Client (for listen-session mode)
+
+If using the `listen-session` command, you also need the SyncFlow Python client:
+
+```bash
+# Install from git
+pip install git+https://github.com/oele-isis/syncflow-python-client.git
+```
+
 ## Configuration
 
 Copy `.env.example` to `.env` and configure:
@@ -33,6 +43,8 @@ cp .env.example .env
 
 ### Environment Variables
 
+#### Core Settings
+
 | Variable | Required | Description |
 |----------|----------|-------------|
 | `LIVEKIT_URL` | Yes | LiveKit server WebSocket URL |
@@ -41,8 +53,23 @@ cp .env.example .env
 | `RIVA_SERVER` | No | Riva gRPC server address (default: `localhost:50051`) |
 | `RIVA_USE_SSL` | No | Use SSL/TLS for Riva (default: `false`) |
 | `RIVA_LANGUAGE_CODE` | No | BCP-47 language code (default: `en-US`) |
+| `RIVA_MODEL` | No | NVIDIA Riva ASR model name (uses default if empty) |
 | `PARTICIPANTS` | Yes | Comma-separated participant identities to transcribe |
 | `LIVEKIT_ROOM` | No | Room name for explicit mode (if unset, runs in worker mode) |
+
+#### SyncFlow Service Settings (for `listen-session` command)
+
+| Variable | Required | Description |
+|----------|----------|-------------|
+| `SYNCFLOW_SERVER_URL` | Yes* | SyncFlow API server URL |
+| `SYNCFLOW_PROJECT_ID` | Yes* | SyncFlow project ID |
+| `SYNCFLOW_API_KEY` | Yes* | SyncFlow API key |
+| `SYNCFLOW_API_SECRET` | Yes* | SyncFlow API secret |
+| `SYNCFLOW_DEVICE_NAME` | No | Device name for registration (default: `stt-agent`) |
+| `SYNCFLOW_DEVICE_GROUP` | No | Device group for registration (default: `stt-agents`) |
+| `RABBITMQ_URL` | Yes* | RabbitMQ connection URL (`amqps://user:pass@host:port/vhost`) |
+
+*Required only when using the `listen-session` command.
 
 ## Usage
 
@@ -68,6 +95,21 @@ Explicit mode joins a specific room directly:
 syncflow-tts start --room my-room --participants "user1,user2"
 ```
 
+### Start in SyncFlow Service Mode
+
+SyncFlow service mode listens to RabbitMQ for session notifications and uses SyncFlow API for token generation:
+
+```bash
+syncflow-tts listen-session --participants "user1,user2"
+```
+
+This mode:
+1. Registers as a device with SyncFlow API on startup
+2. Listens to RabbitMQ for session start/stop notifications
+3. Generates LiveKit tokens via SyncFlow API for each session
+4. Spawns transcription agents for active sessions
+5. Cleans up (deletes device registration) on shutdown
+
 ### CLI Options
 
 ```
@@ -77,6 +119,17 @@ Options:
   -e, --env-file TEXT      Path to environment file [default: .env]
   -p, --participants TEXT  Override PARTICIPANTS env var
   -r, --room TEXT          Room name for explicit mode
+  -l, --log-level TEXT     Logging level [default: INFO]
+```
+
+```
+syncflow-tts listen-session [OPTIONS]
+
+Options:
+  -e, --env-file TEXT      Path to environment file [default: .env]
+  -p, --participants TEXT  Override PARTICIPANTS env var
+  -d, --device-name TEXT   Override SYNCFLOW_DEVICE_NAME env var
+  -g, --device-group TEXT  Override SYNCFLOW_DEVICE_GROUP env var
   -l, --log-level TEXT     Logging level [default: INFO]
 ```
 
@@ -149,6 +202,8 @@ Transcripts are published to the `agent-artifacts` LiveKit topic as JSON:
 - `pydantic-settings` - Configuration management
 - `typer` - CLI framework
 - `rich` - Terminal formatting
+- `aio-pika` - Async RabbitMQ client (for SyncFlow service mode)
+- `syncflow` - SyncFlow Python client (for SyncFlow service mode, install separately)
 
 ## License
 

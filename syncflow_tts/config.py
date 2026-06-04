@@ -1,7 +1,22 @@
 """Configuration management using pydantic-settings."""
 
+from dataclasses import dataclass
+
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+@dataclass
+class SyncFlowConfig:
+    """SyncFlow API configuration (built from AppConfig)."""
+
+    server_url: str
+    project_id: str
+    api_key: str
+    api_secret: str
+    device_name: str
+    device_group: str
+    rabbitmq_url: str
 
 
 class LiveKitConfig(BaseSettings):
@@ -67,6 +82,45 @@ class AppConfig(BaseSettings):
         description="NVIDIA Riva ASR model name (if empty, uses default)",
     )
 
+    # SyncFlow API configuration (for listen-session command)
+    syncflow_server_url: str | None = Field(
+        default=None,
+        alias="SYNCFLOW_SERVER_URL",
+        description="SyncFlow API server URL",
+    )
+    syncflow_project_id: str | None = Field(
+        default=None,
+        alias="SYNCFLOW_PROJECT_ID",
+        description="SyncFlow project ID",
+    )
+    syncflow_api_key: str | None = Field(
+        default=None,
+        alias="SYNCFLOW_API_KEY",
+        description="SyncFlow API key",
+    )
+    syncflow_api_secret: str | None = Field(
+        default=None,
+        alias="SYNCFLOW_API_SECRET",
+        description="SyncFlow API secret",
+    )
+    syncflow_device_name: str = Field(
+        default="stt-agent",
+        alias="SYNCFLOW_DEVICE_NAME",
+        description="Device name for SyncFlow registration",
+    )
+    syncflow_device_group: str = Field(
+        default="stt-agents",
+        alias="SYNCFLOW_DEVICE_GROUP",
+        description="Device group for SyncFlow registration",
+    )
+
+    # RabbitMQ configuration (for listen-session command)
+    rabbitmq_url: str = Field(
+        default="",
+        alias="RABBITMQ_URL",
+        description="RabbitMQ connection URL (amqps://user:pass@host:port/vhost)",
+    )
+
     def get_participant_list(self) -> list[str]:
         """Parse comma-separated participants into a list."""
         if not self.participants:
@@ -76,6 +130,26 @@ class AppConfig(BaseSettings):
     def get_participant_set(self) -> set[str]:
         """Parse comma-separated participants into a set for fast lookup."""
         return set(self.get_participant_list())
+
+    def get_syncflow_config(self) -> SyncFlowConfig | None:
+        """Build SyncFlowConfig if all required fields are present."""
+        if all([
+            self.syncflow_server_url,
+            self.syncflow_project_id,
+            self.syncflow_api_key,
+            self.syncflow_api_secret,
+            self.rabbitmq_url,
+        ]):
+            return SyncFlowConfig(
+                server_url=self.syncflow_server_url,
+                project_id=self.syncflow_project_id,
+                api_key=self.syncflow_api_key,
+                api_secret=self.syncflow_api_secret,
+                device_name=self.syncflow_device_name,
+                device_group=self.syncflow_device_group,
+                rabbitmq_url=self.rabbitmq_url,
+            )
+        return None
 
 
 def load_config(env_file: str = ".env") -> AppConfig:
