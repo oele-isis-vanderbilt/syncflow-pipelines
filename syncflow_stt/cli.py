@@ -1,4 +1,4 @@
-"""CLI for SyncFlow TTS transcription service.
+"""CLI for SyncFlow STT transcription service.
 
 This module provides a hybrid CLI that uses Typer for configuration
 validation and user interaction, while delegating worker execution
@@ -23,8 +23,8 @@ from .syncflow_agent import SyncFlowAgentRunner
 from .syncflow_service import SyncFlowService
 
 app = typer.Typer(
-    name="syncflow-tts",
-    help="LiveKit STT transcription service with NVIDIA Riva",
+    name="syncflow-stt",
+    help="LiveKit Speech-to-Text transcription service with NVIDIA Riva",
     add_completion=False,
 )
 

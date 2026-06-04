@@ -1,4 +1,4 @@
-# SyncFlow TTS
+# SyncFlow STT
 
 A LiveKit STT (Speech-to-Text) transcription service using NVIDIA Riva for real-time audio transcription.
 
@@ -76,7 +76,7 @@ cp .env.example .env
 ### Validate Configuration
 
 ```bash
-syncflow-tts validate
+syncflow-stt validate
 ```
 
 ### Start in Worker Mode
@@ -84,7 +84,7 @@ syncflow-tts validate
 Worker mode registers with LiveKit and waits for job dispatch:
 
 ```bash
-syncflow-tts start --participants "user1,user2,user3"
+syncflow-stt start --participants "user1,user2,user3"
 ```
 
 ### Start in Explicit Mode
@@ -92,7 +92,7 @@ syncflow-tts start --participants "user1,user2,user3"
 Explicit mode joins a specific room directly:
 
 ```bash
-syncflow-tts start --room my-room --participants "user1,user2"
+syncflow-stt start --room my-room --participants "user1,user2"
 ```
 
 ### Start in SyncFlow Service Mode
@@ -100,7 +100,7 @@ syncflow-tts start --room my-room --participants "user1,user2"
 SyncFlow service mode listens to RabbitMQ for session notifications and uses SyncFlow API for token generation:
 
 ```bash
-syncflow-tts listen-session --participants "user1,user2"
+syncflow-stt listen-session --participants "user1,user2"
 ```
 
 This mode:
@@ -113,7 +113,7 @@ This mode:
 ### CLI Options
 
 ```
-syncflow-tts start [OPTIONS]
+syncflow-stt start [OPTIONS]
 
 Options:
   -e, --env-file TEXT      Path to environment file [default: .env]
@@ -123,7 +123,7 @@ Options:
 ```
 
 ```
-syncflow-tts listen-session [OPTIONS]
+syncflow-stt listen-session [OPTIONS]
 
 Options:
   -e, --env-file TEXT      Path to environment file [default: .env]

@@ -1582,7 +1582,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "syncflow-tts"
+name = "syncflow-stt"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
