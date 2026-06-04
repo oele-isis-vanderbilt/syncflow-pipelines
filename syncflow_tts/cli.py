@@ -1,0 +1,279 @@
+"""CLI for SyncFlow TTS transcription service.
+
+This module provides a hybrid CLI that uses Typer for configuration
+validation and user interaction, while delegating worker execution
+to LiveKit's built-in CLI (worker mode) or running explicitly (explicit mode).
+"""
+
+import asyncio
+import logging
+import signal
+import sys
+from pathlib import Path
+
+import typer
+from livekit import agents
+from pydantic import ValidationError
+from rich.console import Console
+from rich.table import Table
+
+from .agent import TranscriptionAgent, create_entrypoint
+from .config import AppConfig, load_config
+
+app = typer.Typer(
+    name="syncflow-tts",
+    help="LiveKit STT transcription service with NVIDIA Riva",
+    add_completion=False,
+)
+
+console = Console()
+
+
+def _load_and_validate_config(env_file: str) -> AppConfig | None:
+    """Load and validate configuration, returning None on error."""
+    env_path = Path(env_file)
+
+    if not env_path.exists():
+        console.print(f"[red]Error:[/red] Environment file not found: {env_file}")
+        return None
+
+    try:
+        config = load_config(env_file)
+        return config
+    except ValidationError as e:
+        console.print("[red]Configuration validation failed:[/red]")
+        for error in e.errors():
+            field = ".".join(str(loc) for loc in error["loc"])
+            console.print(f"  - {field}: {error['msg']}")
+        return None
+
+
+def _apply_overrides(
+    config: AppConfig,
+    participants: str | None = None,
+    room: str | None = None,
+) -> AppConfig:
+    """Apply CLI overrides to config."""
+    overrides = {}
+    if participants:
+        overrides["participants"] = participants
+    if room:
+        overrides["room"] = room
+
+    if overrides:
+        return AppConfig(**{**config.model_dump(), **overrides})
+    return config
+
+
+def _setup_logging(log_level: str) -> None:
+    """Configure logging."""
+    logging.basicConfig(
+        level=getattr(logging, log_level.upper()),
+        format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
+    )
+
+
+@app.command()
+def start(
+    env_file: str = typer.Option(
+        ".env",
+        "--env-file",
+        "-e",
+        help="Path to environment file",
+    ),
+    participants: str | None = typer.Option(
+        None,
+        "--participants",
+        "-p",
+        help="Override PARTICIPANTS env var (comma-separated identities)",
+    ),
+    room: str | None = typer.Option(
+        None,
+        "--room",
+        "-r",
+        help="Room name to join directly (explicit mode). If not set, runs in worker mode.",
+    ),
+    log_level: str = typer.Option(
+        "INFO",
+        "--log-level",
+        "-l",
+        help="Logging level (DEBUG, INFO, WARNING, ERROR)",
+    ),
+) -> None:
+    """Start the STT transcription agent.
+
+    Two modes are supported:
+
+    - Worker mode (default): Agent registers with LiveKit and waits for job dispatch.
+      Rooms are created externally and the agent is assigned to them.
+
+    - Explicit mode (--room): Agent joins a specific room directly.
+      Use this when you want to transcribe a specific, known room.
+    """
+    config = _load_and_validate_config(env_file)
+    if config is None:
+        raise typer.Exit(1)
+
+    # Apply CLI overrides
+    config = _apply_overrides(config, participants, room)
+
+    # Validate participants list
+    participant_list = config.get_participant_list()
+    if not participant_list:
+        console.print(
+            "[red]Error:[/red] No participants specified. "
+            "Set PARTICIPANTS env var or use --participants flag."
+        )
+        raise typer.Exit(1)
+
+    # Determine mode - use CLI room override first, then config
+    room_name = room if room else (config.room.strip() if config.room else None)
+    is_explicit_mode = bool(room_name)
+
+    console.print("[green]Configuration loaded successfully[/green]")
+    console.print(f"  Mode: {'Explicit (direct room join)' if is_explicit_mode else 'Worker (job dispatch)'}")
+    console.print(f"  LiveKit URL: {config.livekit_url}")
+    console.print(f"  Riva Server: {config.riva_server}")
+    console.print(f"  Language: {config.riva_language_code}")
+    console.print(f"  Participants: {', '.join(participant_list)}")
+    if is_explicit_mode:
+        console.print(f"  Room: {room_name}")
+    console.print()
+
+    if is_explicit_mode:
+        # Explicit mode: join room directly
+        _setup_logging(log_level)
+        console.print(f"[cyan]Joining room '{room_name}' directly...[/cyan]")
+        _run_explicit_mode(config, room_name)
+    else:
+        # Worker mode: use LiveKit CLI
+        entrypoint = create_entrypoint(config)
+
+        # Clean sys.argv for LiveKit CLI - remove our custom flags
+        # LiveKit CLI expects: script_name [start|dev|...] [livekit options]
+        clean_argv = [sys.argv[0], "start", "--log-level", log_level]
+        sys.argv = clean_argv
+
+        console.print("[cyan]Starting LiveKit worker...[/cyan]")
+
+        agents.cli.run_app(
+            agents.WorkerOptions(
+                entrypoint_fnc=entrypoint,
+            )
+        )
+
+
+def _run_explicit_mode(config: AppConfig, room_name: str) -> None:
+    """Run the agent in explicit mode (direct room join)."""
+    agent = TranscriptionAgent(config)
+
+    async def run() -> None:
+        # Handle graceful shutdown
+        loop = asyncio.get_running_loop()
+        stop_event = asyncio.Event()
+
+        def signal_handler() -> None:
+            console.print("\n[yellow]Shutting down...[/yellow]")
+            stop_event.set()
+
+        for sig in (signal.SIGINT, signal.SIGTERM):
+            loop.add_signal_handler(sig, signal_handler)
+
+        # Run agent with cancellation support
+        agent_task = asyncio.create_task(agent.run_explicit(room_name))
+
+        # Wait for either agent completion or stop signal
+        _, pending = await asyncio.wait(
+            [agent_task, asyncio.create_task(stop_event.wait())],
+            return_when=asyncio.FIRST_COMPLETED,
+        )
+
+        # Cancel pending tasks
+        for task in pending:
+            task.cancel()
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
+
+    try:
+        asyncio.run(run())
+    except KeyboardInterrupt:
+        pass
+
+
+@app.command()
+def validate(
+    env_file: str = typer.Option(
+        ".env",
+        "--env-file",
+        "-e",
+        help="Path to environment file",
+    ),
+) -> None:
+    """Validate environment configuration without starting the worker.
+
+    Use this to verify your configuration is correct before starting.
+    """
+    config = _load_and_validate_config(env_file)
+    if config is None:
+        raise typer.Exit(1)
+
+    table = Table(title="Configuration")
+    table.add_column("Setting", style="cyan")
+    table.add_column("Value", style="green")
+
+    # LiveKit settings
+    table.add_row("LiveKit URL", config.livekit_url)
+    table.add_row("LiveKit API Key", f"{config.livekit_api_key[:8]}..." if len(config.livekit_api_key) > 8 else "***")
+    table.add_row("LiveKit API Secret", "***")
+
+    # Room settings
+    room_name = config.room.strip() if config.room else None
+    table.add_row(
+        "Room",
+        room_name if room_name else "[dim]Not set (worker mode)[/dim]",
+    )
+    table.add_row(
+        "Mode",
+        "Explicit (direct join)" if room_name else "Worker (job dispatch)",
+    )
+
+    # Riva settings
+    table.add_row("Riva Server", config.riva_server)
+    table.add_row("Riva SSL", str(config.riva_use_ssl))
+    table.add_row("Language Code", config.riva_language_code)
+
+    # Participants
+    participant_list = config.get_participant_list()
+    table.add_row(
+        "Participants",
+        ", ".join(participant_list) if participant_list else "[yellow]Not set[/yellow]",
+    )
+
+    console.print(table)
+
+    if not participant_list:
+        console.print(
+            "\n[yellow]Warning:[/yellow] No participants configured. "
+            "Set PARTICIPANTS env var before starting."
+        )
+    else:
+        console.print("\n[green]Configuration is valid![/green]")
+
+
+@app.command()
+def version() -> None:
+    """Show version information."""
+    from . import __version__
+
+    console.print(f"syncflow-tts version {__version__}")
+
+
+def main() -> None:
+    """Main entry point for the CLI."""
+    app()
+
+
+if __name__ == "__main__":
+    main()

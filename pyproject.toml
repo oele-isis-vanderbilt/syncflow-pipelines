@@ -1,0 +1,19 @@
+[project]
+name = "syncflow-tts"
+version = "0.1.0"
+description = "LiveKit STT transcription service with NVIDIA Riva for SyncFlow Streams"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "livekit-agents[nvidia]~=1.5",
+    "pydantic-settings>=2.0",
+    "typer>=0.9",
+    "rich>=13.0",
+]
+
+[project.scripts]
+syncflow-tts = "syncflow_tts.cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
