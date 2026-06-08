@@ -7,10 +7,11 @@ A LiveKit STT (Speech-to-Text) transcription service using NVIDIA Riva for real-
 - **Real-time transcription** of LiveKit room participants using NVIDIA Riva STT
 - **Participant filtering** - transcribe only specific participants by identity
 - **Dynamic participant monitoring** - automatically handles participants joining/leaving
-- **Three operation modes**:
+- **Four operation modes**:
   - **Worker mode**: Registers with LiveKit and waits for job dispatch
   - **Explicit mode**: Joins a specific room directly
   - **SyncFlow service mode**: Listens to RabbitMQ for session notifications, uses SyncFlow API for token generation
+  - **Transcript preview**: Web-based real-time transcript viewer
 - **Standardized artifact output** - publishes transcripts to `agent-artifacts` topic with comprehensive metadata
 - **LiveKit track timestamps** - precise timing synchronization with audio streams
 
@@ -110,6 +111,20 @@ This mode:
 4. Spawns transcription agents for active sessions
 5. Cleans up (deletes device registration) on shutdown
 
+### Preview Transcripts in Browser
+
+Launch a web-based real-time transcript viewer for a specific session:
+
+```bash
+syncflow-stt preview-transcript --session-id <SESSION_ID>
+```
+
+This starts a local HTTP server and opens a browser with:
+- Real-time transcript display via LiveKit JS SDK
+- Tabbed interface (one tab per participant)
+- Filter by final/interim transcripts
+- Confidence indicators and timestamps
+
 ### CLI Options
 
 ```
@@ -131,6 +146,17 @@ Options:
   -d, --device-name TEXT   Override SYNCFLOW_DEVICE_NAME env var
   -g, --device-group TEXT  Override SYNCFLOW_DEVICE_GROUP env var
   -l, --log-level TEXT     Logging level [default: INFO]
+```
+
+```
+syncflow-stt preview-transcript [OPTIONS]
+
+Options:
+  -s, --session-id TEXT    SyncFlow session ID [required]
+  -p, --port INTEGER       Preview server port [default: 8080]
+  -e, --env-file TEXT      Path to environment file [default: .env]
+  -l, --log-level TEXT     Logging level [default: INFO]
+  --no-browser             Don't automatically open browser
 ```
 
 ## Transcript Artifact Schema
@@ -203,6 +229,7 @@ Transcripts are published to the `agent-artifacts` LiveKit topic as JSON:
 - `typer` - CLI framework
 - `rich` - Terminal formatting
 - `aio-pika` - Async RabbitMQ client (for SyncFlow service mode)
+- `aiohttp` - Async HTTP server (for transcript preview)
 - `syncflow` - SyncFlow Python client (for SyncFlow service mode, install separately)
 
 ## License
