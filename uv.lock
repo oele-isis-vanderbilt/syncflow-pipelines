@@ -1587,6 +1587,7 @@ version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "aio-pika" },
+    { name = "aiohttp" },
     { name = "livekit-agents", extra = ["nvidia"] },
     { name = "pydantic-settings" },
     { name = "rich" },
@@ -1597,6 +1598,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "aio-pika", specifier = ">=9.0" },
+    { name = "aiohttp", specifier = ">=3.9" },
     { name = "livekit-agents", extras = ["nvidia"], specifier = "~=1.5" },
     { name = "pydantic-settings", specifier = ">=2.0" },
     { name = "rich", specifier = ">=13.0" },

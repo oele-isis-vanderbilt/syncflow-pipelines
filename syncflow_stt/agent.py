@@ -17,48 +17,39 @@ from .models import TranscriptArtifact, WordInfo
 
 @dataclass
 class AudioFrameTimestamp:
-    """Tracks audio frame timestamps for a participant."""
+    """Tracks audio frame timestamps for a participant.
 
-    first_frame_timestamp: int | None = None  # microseconds
-    first_frame_time: float | None = None  # wall clock time
-    last_frame_timestamp: int | None = None  # microseconds
-    last_frame_time: float | None = None  # wall clock time
+    Since LiveKit AudioFrame doesn't expose RTP timestamps at the Python level,
+    we track timing based on accumulated sample count and wall-clock time.
+    """
+
+    first_frame_time: float | None = None  # wall clock time when first frame arrived
+    total_samples: int = 0  # total samples received
+    sample_rate: int = 48000  # sample rate (updated from first frame)
 
     def update(self, frame: rtc.AudioFrame) -> None:
-        """Update timestamps from an audio frame."""
-        # LiveKit frames have a timestamp in microseconds
-        if hasattr(frame, "timestamp") and frame.timestamp is not None:
-            if self.first_frame_timestamp is None:
-                self.first_frame_timestamp = frame.timestamp
-                self.first_frame_time = time.time()
-            self.last_frame_timestamp = frame.timestamp
-            self.last_frame_time = time.time()
+        """Update timing from an audio frame."""
+        if self.first_frame_time is None:
+            self.first_frame_time = time.time()
+            self.sample_rate = frame.sample_rate
 
-    def get_track_timestamp_for_time(self, wall_time: float) -> int | None:
-        """Estimate track timestamp for a given wall clock time."""
-        if (
-            self.first_frame_timestamp is None
-            or self.first_frame_time is None
-        ):
-            return None
-        # Estimate based on time offset from first frame
-        time_offset = wall_time - self.first_frame_time
-        return self.first_frame_timestamp + int(time_offset * 1_000_000)
+        self.total_samples += frame.samples_per_channel
 
-    def timestamp_to_utc(self, track_timestamp: int | None) -> datetime | None:
-        """Convert track timestamp to UTC datetime."""
-        if track_timestamp is None:
+    def get_stream_duration_seconds(self) -> float:
+        """Get duration of audio received so far in seconds."""
+        if self.sample_rate == 0:
+            return 0.0
+        return self.total_samples / self.sample_rate
+
+    def get_track_timestamp_for_audio_time(self, audio_offset_seconds: float) -> int:
+        """Get track timestamp (microseconds) for a given audio offset from stream start."""
+        return int(audio_offset_seconds * 1_000_000)
+
+    def audio_time_to_utc(self, audio_offset_seconds: float) -> datetime | None:
+        """Convert audio offset time to UTC datetime."""
+        if self.first_frame_time is None:
             return None
-        # Track timestamps are relative, so we map them to wall clock time
-        if (
-            self.first_frame_timestamp is None
-            or self.first_frame_time is None
-        ):
-            return None
-        time_offset_seconds = (
-            track_timestamp - self.first_frame_timestamp
-        ) / 1_000_000
-        wall_time = self.first_frame_time + time_offset_seconds
+        wall_time = self.first_frame_time + audio_offset_seconds
         return datetime.fromtimestamp(wall_time, tz=timezone.utc)
 
 logger = logging.getLogger(__name__)
@@ -389,7 +380,7 @@ class TranscriptionAgent:
         estimated_duration = words_count * 0.3  # ~300ms per word average
         audio_start_time = max(0.0, audio_end_time - estimated_duration)
 
-        # Calculate LiveKit track timestamps
+        # Calculate track timestamps (microseconds from stream start)
         frame_tracker = self._frame_timestamps.get(participant.identity)
         track_timestamp_start: int | None = None
         track_timestamp_end: int | None = None
@@ -397,26 +388,22 @@ class TranscriptionAgent:
         track_timestamp_end_utc: datetime | None = None
 
         if frame_tracker is not None:
-            start_wall_time = stream_start + audio_start_time
-            end_wall_time = stream_start + audio_end_time
-
-            track_timestamp_start = frame_tracker.get_track_timestamp_for_time(
-                start_wall_time
+            track_timestamp_start = frame_tracker.get_track_timestamp_for_audio_time(
+                audio_start_time
             )
-            track_timestamp_end = frame_tracker.get_track_timestamp_for_time(
-                end_wall_time
+            track_timestamp_end = frame_tracker.get_track_timestamp_for_audio_time(
+                audio_end_time
             )
-            track_timestamp_start_utc = frame_tracker.timestamp_to_utc(
-                track_timestamp_start
+            track_timestamp_start_utc = frame_tracker.audio_time_to_utc(
+                audio_start_time
             )
-            track_timestamp_end_utc = frame_tracker.timestamp_to_utc(
-                track_timestamp_end
+            track_timestamp_end_utc = frame_tracker.audio_time_to_utc(
+                audio_end_time
             )
 
         # Extract word-level info if available
-        # LiveKit NVIDIA plugin uses TimedString with: text, start_time, end_time
+        # LiveKit uses TimedString which extends str - the word IS the string value
         words: list[WordInfo] | None = None
-        print("Best alternative:", best_alternative)
         if hasattr(best_alternative, "words") and best_alternative.words:
             words = []
             for w in best_alternative.words:
@@ -425,11 +412,19 @@ class TranscriptionAgent:
                 if word_confidence is not None and not isinstance(word_confidence, (int, float)):
                     word_confidence = None  # Handle NOT_GIVEN or other sentinel values
 
+                # Get timing, handling NOT_GIVEN sentinel
+                start_time = getattr(w, "start_time", 0.0)
+                if not isinstance(start_time, (int, float)):
+                    start_time = 0.0
+                end_time = getattr(w, "end_time", 0.0)
+                if not isinstance(end_time, (int, float)):
+                    end_time = 0.0
+
                 words.append(
                     WordInfo(
-                        word=getattr(w, "text", ""),  # TimedString uses 'text' not 'word'
-                        start_time=getattr(w, "start_time", 0.0),
-                        end_time=getattr(w, "end_time", 0.0),
+                        word=str(w),  # TimedString extends str - the word IS the string
+                        start_time=start_time,
+                        end_time=end_time,
                         confidence=word_confidence,
                     )
                 )

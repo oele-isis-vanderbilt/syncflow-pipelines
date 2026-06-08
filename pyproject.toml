@@ -10,6 +10,7 @@ dependencies = [
     "typer>=0.9",
     "rich>=13.0",
     "aio-pika>=9.0",
+    "aiohttp>=3.9",
     "syncflow",
 ]
 

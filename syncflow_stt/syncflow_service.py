@@ -188,13 +188,37 @@ class SyncFlowService:
         logger.info("Listening for session notifications on queue: %s", queue_name)
         self._consuming = True
 
-        async with queue.iterator() as queue_iter:
-            async for message in queue_iter:
-                if self._shutdown_event.is_set():
-                    break
+        # Create iterator outside context manager so we can cancel it
+        queue_iter = queue.iterator()
 
-                async with message.process():
-                    await self._handle_message(message)
+        async def consume_loop() -> None:
+            async with queue_iter:
+                async for message in queue_iter:
+                    async with message.process():
+                        await self._handle_message(message)
+
+        # Run consumer in a task that can be cancelled by shutdown
+        consume_task = asyncio.create_task(consume_loop())
+        shutdown_task = asyncio.create_task(self._shutdown_event.wait())
+
+        try:
+            done, pending = await asyncio.wait(
+                [consume_task, shutdown_task],
+                return_when=asyncio.FIRST_COMPLETED,
+            )
+
+            # Cancel pending tasks
+            for task in pending:
+                task.cancel()
+                try:
+                    await task
+                except asyncio.CancelledError:
+                    pass
+
+        except asyncio.CancelledError:
+            consume_task.cancel()
+            shutdown_task.cancel()
+            raise
 
     async def _handle_message(self, message: AbstractIncomingMessage) -> None:
         """Handle incoming session notification message."""

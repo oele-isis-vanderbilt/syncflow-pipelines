@@ -19,6 +19,7 @@ from rich.table import Table
 
 from .agent import TranscriptionAgent, create_entrypoint
 from .config import AppConfig, SyncFlowConfig, load_config
+from .preview_server import PreviewServer
 from .syncflow_agent import SyncFlowAgentRunner
 from .syncflow_service import SyncFlowService
 
@@ -328,6 +329,117 @@ def _run_syncflow_mode(config: AppConfig, syncflow_config: SyncFlowConfig) -> No
             loop.add_signal_handler(sig, signal_handler)
 
         await service.start()
+
+    try:
+        asyncio.run(run())
+    except KeyboardInterrupt:
+        pass
+
+
+@app.command("preview-transcript")
+def preview_transcript(
+    session_id: str = typer.Option(
+        ...,
+        "--session-id",
+        "-s",
+        help="SyncFlow session ID to preview transcripts for",
+    ),
+    port: int = typer.Option(
+        8080,
+        "--port",
+        "-p",
+        help="Port for the preview server",
+    ),
+    env_file: str = typer.Option(
+        ".env",
+        "--env-file",
+        "-e",
+        help="Path to environment file",
+    ),
+    log_level: str = typer.Option(
+        "INFO",
+        "--log-level",
+        "-l",
+        help="Logging level (DEBUG, INFO, WARNING, ERROR)",
+    ),
+    no_browser: bool = typer.Option(
+        False,
+        "--no-browser",
+        help="Don't automatically open browser",
+    ),
+) -> None:
+    """Preview live transcripts in a web browser.
+
+    Starts a local HTTP server that serves a real-time transcript viewer.
+    The viewer connects to LiveKit via the browser and displays transcripts
+    from all participants in a tabbed interface.
+
+    Requires SYNCFLOW_* environment variables.
+    """
+    config = _load_and_validate_config(env_file)
+    if config is None:
+        raise typer.Exit(1)
+
+    # Get SyncFlow config
+    syncflow_config = config.get_syncflow_config()
+    if syncflow_config is None:
+        console.print(
+            "[red]Error:[/red] SyncFlow configuration incomplete. "
+            "Set SYNCFLOW_SERVER_URL, SYNCFLOW_PROJECT_ID, SYNCFLOW_API_KEY, "
+            "and SYNCFLOW_API_SECRET environment variables."
+        )
+        raise typer.Exit(1)
+
+    _setup_logging(log_level)
+
+    console.print("[green]Configuration loaded successfully[/green]")
+    console.print(f"  SyncFlow Server: {syncflow_config.server_url}")
+    console.print(f"  Session ID: {session_id}")
+    console.print(f"  Preview Port: {port}")
+    console.print()
+
+    console.print("[cyan]Starting transcript preview server...[/cyan]")
+    _run_preview_server(syncflow_config, session_id, port, no_browser)
+
+
+def _run_preview_server(
+    syncflow_config: SyncFlowConfig,
+    session_id: str,
+    port: int,
+    no_browser: bool,
+) -> None:
+    """Run the preview server."""
+    import webbrowser
+
+    server = PreviewServer(
+        syncflow_config=syncflow_config,
+        session_id=session_id,
+        port=port,
+    )
+
+    async def run() -> None:
+        # Handle graceful shutdown
+        loop = asyncio.get_running_loop()
+        stop_event = asyncio.Event()
+
+        def signal_handler() -> None:
+            console.print("\n[yellow]Shutting down preview server...[/yellow]")
+            stop_event.set()
+
+        for sig in (signal.SIGINT, signal.SIGTERM):
+            loop.add_signal_handler(sig, signal_handler)
+
+        await server.start()
+
+        # Open browser
+        if not no_browser:
+            url = f"http://localhost:{port}"
+            console.print(f"[green]Opening browser: {url}[/green]")
+            webbrowser.open(url)
+
+        # Wait for shutdown signal
+        await stop_event.wait()
+        await server.stop()
 
     try:
         asyncio.run(run())
