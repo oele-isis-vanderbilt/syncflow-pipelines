@@ -74,12 +74,27 @@ class AppConfig(BaseSettings):
     livekit_api_secret: str = Field(alias="LIVEKIT_API_SECRET")
 
     riva_server: str = Field(default="localhost:50051", alias="RIVA_SERVER")
+    riva_servers: str | None = Field(
+        default=None,
+        alias="RIVA_SERVERS",
+        description="Comma-separated list of Riva servers for round-robin (host:port,host:port,...)",
+    )
     riva_use_ssl: bool = Field(default=False, alias="RIVA_USE_SSL")
     riva_language_code: str = Field(default="en-US", alias="RIVA_LANGUAGE_CODE")
     riva_model: str = Field(
         default="",
         alias="RIVA_MODEL",
         description="NVIDIA Riva ASR model name (if empty, uses default)",
+    )
+    riva_health_check_interval: int = Field(
+        default=30,
+        alias="RIVA_HEALTH_CHECK_INTERVAL",
+        description="Seconds before retrying an unhealthy server",
+    )
+    riva_max_retries: int = Field(
+        default=3,
+        alias="RIVA_MAX_RETRIES",
+        description="Maximum servers to try before failing",
     )
 
     # SyncFlow API configuration (for listen-session command)
@@ -130,6 +145,12 @@ class AppConfig(BaseSettings):
     def get_participant_set(self) -> set[str]:
         """Parse comma-separated participants into a set for fast lookup."""
         return set(self.get_participant_list())
+
+    def get_riva_server_list(self) -> list[str]:
+        """Parse RIVA_SERVERS or fall back to single RIVA_SERVER."""
+        if self.riva_servers:
+            return [s.strip() for s in self.riva_servers.split(",") if s.strip()]
+        return [self.riva_server]
 
     def get_syncflow_config(self) -> SyncFlowConfig | None:
         """Build SyncFlowConfig if all required fields are present."""

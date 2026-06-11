@@ -9,10 +9,10 @@ from typing import Any
 
 from livekit import api, rtc
 from livekit.agents import JobContext, stt
-from livekit.plugins import nvidia
 
 from .config import AppConfig
 from .models import TranscriptArtifact, WordInfo
+from .riva_pool import RivaServerPool
 
 
 @dataclass
@@ -70,7 +70,7 @@ class TranscriptionAgent:
         self.config = config
         self.target_participants = config.get_participant_set()
         self._active_transcriptions: dict[str, asyncio.Task[None]] = {}
-        self._stt: nvidia.STT | None = None
+        self._server_pool: RivaServerPool | None = None
         self._room: rtc.Room | None = None
         self._stream_start_times: dict[str, float] = {}
         self._frame_timestamps: dict[str, AudioFrameTimestamp] = {}
@@ -131,17 +131,16 @@ class TranscriptionAgent:
         if self._room is None:
             raise RuntimeError("Room not initialized")
 
-        # Configure NVIDIA STT for self-hosted Riva
-        stt_kwargs: dict[str, Any] = {
-            "server": self.config.riva_server,
-            "use_ssl": self.config.riva_use_ssl,
-            "language_code": self.config.riva_language_code,
-        }
-        # Add model if specified
-        if self.config.riva_model:
-            stt_kwargs["model"] = self.config.riva_model
-
-        self._stt = nvidia.STT(**stt_kwargs)
+        # Initialize RIVA server pool with round-robin and failover
+        servers = self.config.get_riva_server_list()
+        self._server_pool = RivaServerPool(
+            servers=servers,
+            use_ssl=self.config.riva_use_ssl,
+            language_code=self.config.riva_language_code,
+            model=self.config.riva_model if self.config.riva_model else None,
+            health_check_interval=self.config.riva_health_check_interval,
+            max_retries=self.config.riva_max_retries,
+        )
 
         # Register event handlers for dynamic participant monitoring
         self._room.on("participant_connected", self._on_participant_connected)
@@ -264,7 +263,7 @@ class TranscriptionAgent:
         publication: rtc.TrackPublication,
     ) -> None:
         """Transcribe audio from a track using NVIDIA Riva STT."""
-        if self._stt is None or self._room is None:
+        if self._server_pool is None or self._room is None:
             return
 
         logger.info("Starting transcription stream for %s", participant.identity)
@@ -273,13 +272,18 @@ class TranscriptionAgent:
             # Create audio stream from the track
             audio_stream = rtc.AudioStream(track)
 
-            # Create STT stream for real-time transcription
-            stt_stream = self._stt.stream()
+            # Create STT stream via server pool (round-robin with failover)
+            stt_stream, server = await self._server_pool.create_stream()
+            logger.info(
+                "Transcription for %s using RIVA server: %s",
+                participant.identity,
+                server,
+            )
 
             # Process audio frames and transcription results concurrently
             await asyncio.gather(
                 self._feed_audio(audio_stream, stt_stream, participant.identity),
-                self._process_transcriptions(stt_stream, participant, track),
+                self._process_transcriptions(stt_stream, participant, track, server),
             )
 
         except asyncio.CancelledError:
@@ -315,6 +319,7 @@ class TranscriptionAgent:
         stt_stream: stt.SpeechStream,
         participant: rtc.RemoteParticipant,
         track: rtc.Track,
+        server: str,
     ) -> None:
         """Process transcription results and publish to agent-artifacts topic."""
         if self._room is None:
@@ -331,6 +336,7 @@ class TranscriptionAgent:
                         track,
                         stream_start,
                         is_final=True,
+                        server=server,
                     )
                 elif event.type == stt.SpeechEventType.INTERIM_TRANSCRIPT:
                     await self._handle_transcript(
@@ -339,6 +345,7 @@ class TranscriptionAgent:
                         track,
                         stream_start,
                         is_final=False,
+                        server=server,
                     )
 
         except asyncio.CancelledError:
@@ -355,6 +362,7 @@ class TranscriptionAgent:
         track: rtc.Track,
         stream_start: float,
         is_final: bool,
+        server: str,
     ) -> None:
         """Handle a transcription event and publish artifact."""
         if self._room is None:
@@ -453,11 +461,12 @@ class TranscriptionAgent:
         log_level = logging.INFO if is_final else logging.DEBUG
         logger.log(
             log_level,
-            "[%s] %s: %s (confidence: %.2f)",
+            "[%s] %s: %s (confidence: %.2f, server: %s)",
             "FINAL" if is_final else "INTERIM",
             participant.identity,
             transcript_text,
             artifact.confidence,
+            server,
         )
 
     async def _publish_artifact(self, artifact: TranscriptArtifact) -> None:

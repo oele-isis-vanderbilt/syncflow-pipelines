@@ -136,7 +136,11 @@ def start(
     console.print("[green]Configuration loaded successfully[/green]")
     console.print(f"  Mode: {'Explicit (direct room join)' if is_explicit_mode else 'Worker (job dispatch)'}")
     console.print(f"  LiveKit URL: {config.livekit_url}")
-    console.print(f"  Riva Server: {config.riva_server}")
+    servers = config.get_riva_server_list()
+    if len(servers) > 1:
+        console.print(f"  Riva Servers: {', '.join(servers)} (round-robin, {len(servers)} servers)")
+    else:
+        console.print(f"  Riva Server: {servers[0]}")
     console.print(f"  Language: {config.riva_language_code}")
     console.print(f"  Participants: {', '.join(participant_list)}")
     if is_explicit_mode:
@@ -291,7 +295,11 @@ def listen_session(
     console.print(f"  SyncFlow Server: {syncflow_config.server_url}")
     console.print(f"  Device Name: {syncflow_config.device_name}")
     console.print(f"  Device Group: {syncflow_config.device_group}")
-    console.print(f"  Riva Server: {config.riva_server}")
+    servers = config.get_riva_server_list()
+    if len(servers) > 1:
+        console.print(f"  Riva Servers: {', '.join(servers)} (round-robin, {len(servers)} servers)")
+    else:
+        console.print(f"  Riva Server: {servers[0]}")
     console.print(f"  Language: {config.riva_language_code}")
     console.print(f"  Participants: {', '.join(participant_list)}")
     console.print()
@@ -485,7 +493,11 @@ def validate(
     )
 
     # Riva settings
-    table.add_row("Riva Server", config.riva_server)
+    servers = config.get_riva_server_list()
+    if len(servers) > 1:
+        table.add_row("Riva Servers", f"{', '.join(servers)} (round-robin)")
+    else:
+        table.add_row("Riva Server", servers[0])
     table.add_row("Riva SSL", str(config.riva_use_ssl))
     table.add_row("Language Code", config.riva_language_code)
 
