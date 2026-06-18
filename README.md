@@ -1,19 +1,19 @@
-# SyncFlow STT
+# SyncFlow Pipelines
 
-A LiveKit STT (Speech-to-Text) transcription service using NVIDIA Riva for real-time audio transcription.
+A LiveKit pipeline framework for real-time STT (speech-to-text) and vision (face/emotion detection) processing.
 
 ## Features
 
-- **Real-time transcription** of LiveKit room participants using NVIDIA Riva STT
-- **Participant filtering** - transcribe only specific participants by identity
-- **Dynamic participant monitoring** - automatically handles participants joining/leaving
-- **Four operation modes**:
+- **Multiple pipeline types**:
+  - **STT**: Real-time transcription using NVIDIA Riva
+  - **Vision**: Face detection and emotion recognition
+- **Three operation modes**:
   - **Worker mode**: Registers with LiveKit and waits for job dispatch
   - **Explicit mode**: Joins a specific room directly
-  - **SyncFlow service mode**: Listens to RabbitMQ for session notifications, uses SyncFlow API for token generation
-  - **Transcript preview**: Web-based real-time transcript viewer
-- **Standardized artifact output** - publishes transcripts to `agent-artifacts` topic with comprehensive metadata
-- **LiveKit track timestamps** - precise timing synchronization with audio streams
+  - **SyncFlow service mode**: Listens to RabbitMQ for session notifications
+- **Standardized artifact output**: Publishes results to `agent-artifacts` topic with comprehensive metadata
+- **Round-robin server pools**: Load balancing with automatic failover (Riva, vision services)
+- **Configurable frame rate**: Control vision processing FPS
 
 ## Installation
 
@@ -21,17 +21,14 @@ A LiveKit STT (Speech-to-Text) transcription service using NVIDIA Riva for real-
 # Using uv (recommended)
 uv sync
 
-# Or using pip
-pip install -e .
-```
+# Install with STT support
+pip install syncflow-pipelines[stt]
 
-### SyncFlow Client (for listen-session mode)
+# Install with vision support
+pip install syncflow-pipelines[vision]
 
-If using the `listen-session` command, you also need the SyncFlow Python client:
-
-```bash
-# Install from git
-pip install git+https://github.com/oele-isis/syncflow-python-client.git
+# Install all features
+pip install syncflow-pipelines[all]
 ```
 
 ## Configuration
@@ -51,14 +48,33 @@ cp .env.example .env
 | `LIVEKIT_URL` | Yes | LiveKit server WebSocket URL |
 | `LIVEKIT_API_KEY` | Yes | LiveKit API key |
 | `LIVEKIT_API_SECRET` | Yes | LiveKit API secret |
-| `RIVA_SERVER` | No | Riva gRPC server address (default: `localhost:50051`) |
-| `RIVA_USE_SSL` | No | Use SSL/TLS for Riva (default: `false`) |
-| `RIVA_LANGUAGE_CODE` | No | BCP-47 language code (default: `en-US`) |
-| `RIVA_MODEL` | No | NVIDIA Riva ASR model name (uses default if empty) |
-| `PARTICIPANTS` | Yes | Comma-separated participant identities to transcribe |
-| `LIVEKIT_ROOM` | No | Room name for explicit mode (if unset, runs in worker mode) |
+| `PARTICIPANTS` | Yes | Comma-separated participant identities to process |
+| `LIVEKIT_ROOM` | No | Room name for explicit mode |
 
-#### SyncFlow Service Settings (for `listen-session` command)
+#### STT Settings
+
+| Variable | Required | Default | Description |
+|----------|----------|---------|-------------|
+| `RIVA_SERVER` | No | `localhost:50051` | Riva gRPC server address |
+| `RIVA_SERVERS` | No | - | Comma-separated servers for round-robin |
+| `RIVA_USE_SSL` | No | `false` | Use SSL/TLS for Riva |
+| `RIVA_LANGUAGE_CODE` | No | `en-US` | BCP-47 language code |
+| `RIVA_MODEL` | No | - | NVIDIA Riva ASR model name |
+
+#### Vision Settings
+
+| Variable | Required | Default | Description |
+|----------|----------|---------|-------------|
+| `VISION_PIPELINE` | No | `face_emotion` | Pipeline type: `face`, `emotion`, `face_emotion` |
+| `VISION_FPS` | No | `5.0` | Target FPS for video processing |
+| `VISION_MODE` | No | `embedded` | Mode: `embedded` (local) or `service` (remote) |
+| `FACE_DETECTOR_MODEL` | No | `retinaface` | Face detection model |
+| `FACE_DETECTOR_WEIGHTS` | No | `mobilenet0.25` | Model weights |
+| `FACE_DETECTOR_DEVICE` | No | `auto` | Device: `auto`, `cpu`, `cuda`, `mps` |
+| `EMOTION_MODEL` | No | `hsemotion` | Emotion detection model |
+| `EMOTION_WEIGHTS` | No | `enet_b0_8_best_vgaf` | Model weights |
+
+#### SyncFlow Service Settings
 
 | Variable | Required | Description |
 |----------|----------|-------------|
@@ -66,102 +82,75 @@ cp .env.example .env
 | `SYNCFLOW_PROJECT_ID` | Yes* | SyncFlow project ID |
 | `SYNCFLOW_API_KEY` | Yes* | SyncFlow API key |
 | `SYNCFLOW_API_SECRET` | Yes* | SyncFlow API secret |
-| `SYNCFLOW_DEVICE_NAME` | No | Device name for registration (default: `stt-agent`) |
-| `SYNCFLOW_DEVICE_GROUP` | No | Device group for registration (default: `stt-agents`) |
-| `RABBITMQ_URL` | Yes* | RabbitMQ connection URL (`amqps://user:pass@host:port/vhost`) |
+| `SYNCFLOW_DEVICE_NAME` | No | Device name for registration |
+| `SYNCFLOW_DEVICE_GROUP` | No | Device group for registration |
+| `RABBITMQ_URL` | Yes* | RabbitMQ connection URL |
 
-*Required only when using the `listen-session` command.
+*Required only when using the `listen` command.
 
 ## Usage
 
 ### Validate Configuration
 
 ```bash
-syncflow-stt validate
+syncflow-pipeline validate
+syncflow-pipeline validate --pipeline stt
+syncflow-pipeline validate --pipeline vision
 ```
 
-### Start in Worker Mode
-
-Worker mode registers with LiveKit and waits for job dispatch:
+### SyncFlow Service Mode (RabbitMQ)
 
 ```bash
-syncflow-stt start --participants "user1,user2,user3"
+# STT pipeline
+syncflow-pipeline listen --pipeline stt --participants "user1,user2"
+
+# Vision pipeline
+syncflow-pipeline listen --pipeline vision --participants "user1" --vision-fps 10
+
+# Face + emotion pipeline
+syncflow-pipeline listen --pipeline face_emotion --participants "user1"
 ```
 
-### Start in Explicit Mode
-
-Explicit mode joins a specific room directly:
+### Explicit Mode (Direct Room Join)
 
 ```bash
-syncflow-stt start --room my-room --participants "user1,user2"
+# STT pipeline
+syncflow-pipeline start --pipeline stt --room my-room --participants "user1"
+
+# Vision pipeline
+syncflow-pipeline start --pipeline vision --room my-room --participants "user1" --vision-fps 5
 ```
 
-### Start in SyncFlow Service Mode
-
-SyncFlow service mode listens to RabbitMQ for session notifications and uses SyncFlow API for token generation:
+### Worker Mode (LiveKit Job Dispatch) - STT Only
 
 ```bash
-syncflow-stt listen-session --participants "user1,user2"
+syncflow-pipeline start --pipeline stt --participants "user1,user2"
 ```
-
-This mode:
-1. Registers as a device with SyncFlow API on startup
-2. Listens to RabbitMQ for session start/stop notifications
-3. Generates LiveKit tokens via SyncFlow API for each session
-4. Spawns transcription agents for active sessions
-5. Cleans up (deletes device registration) on shutdown
 
 ### Preview Transcripts in Browser
 
-Launch a web-based real-time transcript viewer for a specific session:
-
 ```bash
-syncflow-stt preview-transcript --session-id <SESSION_ID>
+syncflow-pipeline preview-transcript --session-id <SESSION_ID>
 ```
-
-This starts a local HTTP server and opens a browser with:
-- Real-time transcript display via LiveKit JS SDK
-- Tabbed interface (one tab per participant)
-- Filter by final/interim transcripts
-- Confidence indicators and timestamps
 
 ### CLI Options
 
 ```
-syncflow-stt start [OPTIONS]
+syncflow-pipeline listen [OPTIONS]
 
 Options:
+  -P, --pipeline [stt|vision|face|emotion|face_emotion]
   -e, --env-file TEXT      Path to environment file [default: .env]
   -p, --participants TEXT  Override PARTICIPANTS env var
-  -r, --room TEXT          Room name for explicit mode
+  -d, --device-name TEXT   Override SYNCFLOW_DEVICE_NAME
+  -g, --device-group TEXT  Override SYNCFLOW_DEVICE_GROUP
+  --vision-fps FLOAT       Target FPS for vision processing
   -l, --log-level TEXT     Logging level [default: INFO]
 ```
 
-```
-syncflow-stt listen-session [OPTIONS]
+## Artifact Schemas
 
-Options:
-  -e, --env-file TEXT      Path to environment file [default: .env]
-  -p, --participants TEXT  Override PARTICIPANTS env var
-  -d, --device-name TEXT   Override SYNCFLOW_DEVICE_NAME env var
-  -g, --device-group TEXT  Override SYNCFLOW_DEVICE_GROUP env var
-  -l, --log-level TEXT     Logging level [default: INFO]
-```
-
-```
-syncflow-stt preview-transcript [OPTIONS]
-
-Options:
-  -s, --session-id TEXT    SyncFlow session ID [required]
-  -p, --port INTEGER       Preview server port [default: 8080]
-  -e, --env-file TEXT      Path to environment file [default: .env]
-  -l, --log-level TEXT     Logging level [default: INFO]
-  --no-browser             Don't automatically open browser
-```
-
-## Transcript Artifact Schema
-
-Transcripts are published to the `agent-artifacts` LiveKit topic as JSON:
+### TranscriptArtifact (STT)
 
 ```json
 {
@@ -172,70 +161,115 @@ Transcripts are published to the `agent-artifacts` LiveKit topic as JSON:
   "participant_id": "user123",
   "track_id": "TR_abc123",
   "room_name": "my-room",
-  "audio_start_time": 1.5,
-  "audio_end_time": 3.2,
-  "track_timestamp_start": 1500000,
-  "track_timestamp_end": 3200000,
-  "track_timestamp_start_utc": "2024-01-15T10:30:01.500000Z",
-  "track_timestamp_end_utc": "2024-01-15T10:30:03.200000Z",
-  "transcript": "Hello, this is a test transcript.",
+  "transcript": "Hello world",
   "confidence": 0.95,
   "is_final": true,
   "language_code": "en-US",
-  "words": [
+  "audio_start_time": 1.5,
+  "audio_end_time": 3.2
+}
+```
+
+### FaceEmotionArtifact (Vision)
+
+```json
+{
+  "topic": "agent-artifacts",
+  "kind": "face_emotion",
+  "provider": "retinaface+hsemotion",
+  "timestamp_utc": "2024-01-15T10:30:00.000000Z",
+  "participant_id": "user123",
+  "track_id": "TR_video123",
+  "room_name": "my-room",
+  "frame_timestamp_utc": "2024-01-15T10:30:00.000000Z",
+  "frame_index": 42,
+  "face_count": 1,
+  "detections": [
     {
-      "word": "Hello",
-      "start_time": 0.0,
-      "end_time": 0.3,
-      "confidence": 0.98
+      "face": {
+        "box": [100, 50, 200, 180],
+        "confidence": 0.98
+      },
+      "emotion": {
+        "label": "Happiness",
+        "confidence": 0.87,
+        "probabilities": {
+          "Anger": 0.02,
+          "Happiness": 0.87,
+          "Neutral": 0.04,
+          "...": "..."
+        }
+      }
     }
   ]
 }
 ```
 
-### Artifact Fields
+## Package Structure
 
-| Field | Type | Description |
-|-------|------|-------------|
-| `topic` | string | LiveKit topic (`agent-artifacts`) |
-| `kind` | string | Artifact type (`transcript`) |
-| `provider` | string | STT provider (`nvidia-riva`) |
-| `timestamp_utc` | datetime | When artifact was created |
-| `participant_id` | string | LiveKit participant identity |
-| `track_id` | string | Audio track ID |
-| `room_name` | string | LiveKit room name |
-| `audio_start_time` | float | Segment start (seconds from stream start) |
-| `audio_end_time` | float | Segment end (seconds from stream start) |
-| `track_timestamp_start` | int | LiveKit track timestamp at start (microseconds) |
-| `track_timestamp_end` | int | LiveKit track timestamp at end (microseconds) |
-| `track_timestamp_start_utc` | datetime | UTC time at segment start |
-| `track_timestamp_end_utc` | datetime | UTC time at segment end |
-| `transcript` | string | Transcribed text |
-| `confidence` | float | Confidence score (0.0-1.0) |
-| `is_final` | bool | Final vs interim transcript |
-| `language_code` | string | BCP-47 language code |
-| `words` | array | Per-word timing (optional) |
+```
+syncflow_pipelines/
+├── __init__.py
+├── config.py              # Unified configuration
+├── cli.py                 # CLI with --pipeline argument
+├── core/                  # Shared components
+│   ├── artifacts.py       # All artifact models
+│   ├── syncflow_service.py
+│   └── preview_server.py
+├── stt/                   # Speech-to-text
+│   ├── agent.py
+│   ├── riva_pool.py
+│   └── syncflow_agent.py
+└── vision/                # Vision pipelines
+    ├── agent.py
+    ├── model_pool.py
+    ├── frame_sampler.py
+    ├── syncflow_agent.py
+    └── pipelines/
+        ├── base.py
+        ├── face_detection.py
+        ├── emotion_detection.py
+        └── face_emotion.py
+```
+
+## Migration from syncflow-stt
+
+```bash
+# Update package
+pip uninstall syncflow-stt
+pip install syncflow-pipelines[stt]
+
+# Update CLI commands
+# Old: syncflow-stt listen-session --participants "user1"
+# New: syncflow-pipeline listen --pipeline stt --participants "user1"
+```
+
+The old `syncflow-stt` command still works but shows a deprecation warning.
 
 ## Requirements
 
 - Python 3.12+
-- Self-hosted NVIDIA Riva server
+- For STT: NVIDIA Riva server
+- For Vision: CUDA-capable GPU (recommended) or CPU
 - LiveKit server
 
 ## Dependencies
 
-- `livekit-agents[nvidia]` - LiveKit agents framework with NVIDIA plugins
+### Core
+- `livekit` - LiveKit SDK
 - `pydantic-settings` - Configuration management
-- `typer` - CLI framework
-- `rich` - Terminal formatting
-- `aio-pika` - Async RabbitMQ client (for SyncFlow service mode)
-- `aiohttp` - Async HTTP server (for transcript preview)
-- `syncflow` - SyncFlow Python client (for SyncFlow service mode, install separately)
+- `typer`, `rich` - CLI framework
+- `aio-pika` - Async RabbitMQ client
+- `aiohttp` - Async HTTP
+- `syncflow` - SyncFlow Python client
+
+### STT (`[stt]`)
+- `livekit-agents[nvidia]` - LiveKit agents with NVIDIA plugins
+
+### Vision (`[vision]`)
+- `online-face-detection` - RetinaFace face detection
+- `online-emotion-detection` - HSEmotion emotion recognition
 
 ## License
 
 [MIT](./LICENSE)
-
----
-
-*Generated with [Claude Code](https://claude.com/code) by Anthropic*

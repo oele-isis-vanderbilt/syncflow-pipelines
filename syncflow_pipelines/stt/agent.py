@@ -10,8 +10,8 @@ from typing import Any
 from livekit import api, rtc
 from livekit.agents import JobContext, stt
 
-from .config import AppConfig
-from .models import TranscriptArtifact, WordInfo
+from ..config import AppConfig
+from ..core.artifacts import TranscriptArtifact, WordInfo
 from .riva_pool import RivaServerPool
 
 
@@ -51,6 +51,7 @@ class AudioFrameTimestamp:
             return None
         wall_time = self.first_frame_time + audio_offset_seconds
         return datetime.fromtimestamp(wall_time, tz=timezone.utc)
+
 
 logger = logging.getLogger(__name__)
 

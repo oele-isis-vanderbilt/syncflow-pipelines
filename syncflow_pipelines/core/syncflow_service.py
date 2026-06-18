@@ -22,7 +22,7 @@ from syncflow.models import (
     TokenResponse,
 )
 
-from .config import SyncFlowConfig, AppConfig
+from ..config import SyncFlowConfig, AppConfig
 
 logger = logging.getLogger(__name__)
 
@@ -60,6 +60,7 @@ class SyncFlowService:
         syncflow_config: SyncFlowConfig,
         app_config: AppConfig,
         agent_factory: Callable[[str, str, str], Awaitable[None]],
+        pipeline_type: str = "stt",
     ):
         """Initialize the SyncFlow service.
 
@@ -68,10 +69,12 @@ class SyncFlowService:
             app_config: Application configuration for agent creation
             agent_factory: Async function to create and run an agent.
                           Called with (token, livekit_url, room_name).
+            pipeline_type: Type of pipeline ("stt" or "vision") for queue naming
         """
         self.syncflow_config = syncflow_config
         self.app_config = app_config
         self.agent_factory = agent_factory
+        self.pipeline_type = pipeline_type
 
         self._client: ProjectClient | None = None
         self._device: DeviceResponse | None = None
@@ -126,7 +129,7 @@ class SyncFlowService:
         request = RegisterDeviceRequest(
             name=self.syncflow_config.device_name,
             group=self.syncflow_config.device_group,
-            comments=f"SyncFlow TTS Agent - {self.syncflow_config.device_name}",
+            comments=f"SyncFlow Pipeline Agent ({self.pipeline_type}) - {self.syncflow_config.device_name}",
         )
 
         self._device = await self._client.register_device(request)
@@ -156,7 +159,7 @@ class SyncFlowService:
             exchange = await self._channel.get_exchange(exchange_name)
 
             # Declare and bind queue for this device
-            queue_name = f"stt-agent-{self._device.id}"
+            queue_name = f"{self.pipeline_type}-agent-{self._device.id}"
             queue = await self._channel.declare_queue(
                 queue_name,
                 durable=False,
@@ -178,7 +181,7 @@ class SyncFlowService:
         if self._channel is None or self._device is None:
             raise RuntimeError("RabbitMQ not connected")
 
-        queue_name = f"stt-agent-{self._device.id}"
+        queue_name = f"{self.pipeline_type}-agent-{self._device.id}"
         queue = await self._channel.declare_queue(
             queue_name,
             durable=False,
@@ -349,8 +352,8 @@ class SyncFlowService:
         )
 
         token_request = TokenRequest(
-            identity=f"stt-agent-{self._device.id}",
-            name="STT Transcription Agent",
+            identity=f"{self.pipeline_type}-agent-{self._device.id}",
+            name=f"{self.pipeline_type.upper()} Pipeline Agent",
             video_grants=video_grants,
         )
 

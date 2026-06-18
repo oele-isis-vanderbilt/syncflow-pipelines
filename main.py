@@ -1,6 +1,6 @@
-"""Main entry point for SyncFlow TTS."""
+"""Main entry point for SyncFlow Pipelines."""
 
-from syncflow_tts.cli import main
+from syncflow_pipelines.cli import main
 
 if __name__ == "__main__":
     main()

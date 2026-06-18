@@ -1,0 +1,943 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Emotion Preview</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/livekit-client@2/dist/livekit-client.umd.js"></script>
+    <style>
+        :root {
+            --bg-primary: #fafaf9;
+            --bg-secondary: #f5f5f4;
+            --bg-tertiary: #e7e5e4;
+            --border: #d6d3d1;
+            --border-light: #e7e5e4;
+            --text-primary: #1c1917;
+            --text-secondary: #57534e;
+            --text-muted: #a8a29e;
+            --accent: #292524;
+            --accent-subtle: #78716c;
+            --success: #166534;
+            --warning: #a16207;
+            --error: #991b1b;
+            --font-sans: 'IBM Plex Sans', -apple-system, sans-serif;
+            --font-mono: 'IBM Plex Mono', monospace;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        html, body {
+            height: 100%;
+        }
+
+        body {
+            font-family: var(--font-sans);
+            background: var(--bg-primary);
+            color: var(--text-primary);
+            display: flex;
+            flex-direction: column;
+            font-size: 15px;
+            line-height: 1.5;
+            -webkit-font-smoothing: antialiased;
+        }
+
+        /* Header */
+        header {
+            padding: 1.25rem 2rem;
+            border-bottom: 1px solid var(--border);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            background: var(--bg-primary);
+        }
+
+        .logo {
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+        }
+
+        .logo-mark {
+            width: 28px;
+            height: 28px;
+            background: var(--accent);
+            border-radius: 6px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .logo-mark svg {
+            width: 16px;
+            height: 16px;
+            color: white;
+        }
+
+        header h1 {
+            font-size: 0.9375rem;
+            font-weight: 600;
+            letter-spacing: -0.01em;
+            color: var(--text-primary);
+        }
+
+        .connection-status {
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            font-size: 0.8125rem;
+            color: var(--text-secondary);
+        }
+
+        .status-indicator {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: var(--text-muted);
+            transition: background 0.2s;
+        }
+
+        .status-indicator.connecting {
+            background: var(--warning);
+            animation: pulse 1.5s ease-in-out infinite;
+        }
+
+        .status-indicator.connected {
+            background: var(--success);
+        }
+
+        .status-indicator.error {
+            background: var(--error);
+        }
+
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.4; }
+        }
+
+        /* Main container */
+        .container {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            padding: 1.5rem 2rem;
+            gap: 1rem;
+            width: 100%;
+            min-height: 0;
+        }
+
+        /* Room info bar */
+        .room-info {
+            font-size: 0.8125rem;
+            color: var(--text-muted);
+            padding: 0.625rem 0;
+            border-bottom: 1px solid var(--border-light);
+        }
+
+        .room-info strong {
+            color: var(--text-primary);
+            font-weight: 500;
+        }
+
+        /* Tabs */
+        .tabs-wrapper {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 1rem;
+            flex-wrap: wrap;
+        }
+
+        .tabs {
+            display: flex;
+            gap: 0.25rem;
+            flex-wrap: wrap;
+        }
+
+        .tab-btn {
+            padding: 0.5rem 0.875rem;
+            background: transparent;
+            border: none;
+            border-radius: 6px;
+            color: var(--text-secondary);
+            cursor: pointer;
+            font-family: var(--font-sans);
+            font-size: 0.8125rem;
+            font-weight: 500;
+            transition: all 0.15s ease;
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+        }
+
+        .tab-btn:hover {
+            background: var(--bg-secondary);
+            color: var(--text-primary);
+        }
+
+        .tab-btn.active {
+            background: var(--accent);
+            color: white;
+        }
+
+        .tab-btn .count {
+            font-size: 0.6875rem;
+            font-weight: 600;
+            background: rgba(0,0,0,0.08);
+            padding: 0.125rem 0.375rem;
+            border-radius: 4px;
+            font-family: var(--font-mono);
+        }
+
+        .tab-btn.active .count {
+            background: rgba(255,255,255,0.2);
+        }
+
+        /* Main content area - video + sidebar */
+        .main-content {
+            flex: 1;
+            display: grid;
+            grid-template-columns: 1fr 360px;
+            gap: 1.5rem;
+            min-height: 0;
+        }
+
+        /* Video panel */
+        .video-panel {
+            background: var(--bg-secondary);
+            border-radius: 10px;
+            border: 1px solid var(--border-light);
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .video-container {
+            flex: 1;
+            background: #000;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            position: relative;
+            min-height: 300px;
+        }
+
+        .video-container video {
+            max-width: 100%;
+            max-height: 100%;
+            object-fit: contain;
+        }
+
+        .video-placeholder {
+            color: var(--text-muted);
+            text-align: center;
+            padding: 2rem;
+        }
+
+        .video-placeholder svg {
+            width: 48px;
+            height: 48px;
+            margin-bottom: 1rem;
+            opacity: 0.4;
+        }
+
+        .video-info {
+            padding: 0.75rem 1rem;
+            border-top: 1px solid var(--border-light);
+            background: var(--bg-primary);
+            font-size: 0.8125rem;
+            color: var(--text-secondary);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        /* Emotion sidebar */
+        .emotion-sidebar {
+            display: flex;
+            flex-direction: column;
+            background: var(--bg-secondary);
+            border-radius: 10px;
+            border: 1px solid var(--border-light);
+            overflow: hidden;
+            min-height: 0;
+        }
+
+        .sidebar-section {
+            padding: 1rem;
+            border-bottom: 1px solid var(--border-light);
+        }
+
+        .sidebar-section:last-child {
+            border-bottom: none;
+        }
+
+        .section-title {
+            font-size: 0.75rem;
+            font-weight: 600;
+            color: var(--text-muted);
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            margin-bottom: 0.75rem;
+        }
+
+        /* Current emotion display */
+        .current-emotion {
+            display: flex;
+            align-items: center;
+            gap: 1rem;
+            padding: 1rem;
+            background: var(--bg-primary);
+            border-radius: 8px;
+        }
+
+        .emotion-emoji {
+            font-size: 2.5rem;
+            line-height: 1;
+        }
+
+        .emotion-details {
+            flex: 1;
+        }
+
+        .emotion-label {
+            font-size: 1.25rem;
+            font-weight: 600;
+            color: var(--text-primary);
+        }
+
+        .emotion-confidence {
+            font-size: 0.875rem;
+            color: var(--text-secondary);
+            font-family: var(--font-mono);
+        }
+
+        /* Emotion distribution bars */
+        .emotion-bars {
+            display: flex;
+            flex-direction: column;
+            gap: 0.5rem;
+        }
+
+        .emotion-bar-row {
+            display: grid;
+            grid-template-columns: 80px 1fr 40px;
+            align-items: center;
+            gap: 0.5rem;
+        }
+
+        .emotion-bar-label {
+            font-size: 0.8125rem;
+            color: var(--text-secondary);
+        }
+
+        .emotion-bar-track {
+            height: 6px;
+            background: var(--border);
+            border-radius: 3px;
+            overflow: hidden;
+        }
+
+        .emotion-bar-fill {
+            height: 100%;
+            border-radius: 3px;
+            transition: width 0.3s ease;
+        }
+
+        .emotion-bar-value {
+            font-size: 0.75rem;
+            font-family: var(--font-mono);
+            color: var(--text-muted);
+            text-align: right;
+        }
+
+        /* Emotion history */
+        .history-section {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            min-height: 0;
+            overflow: hidden;
+        }
+
+        .emotion-history {
+            flex: 1;
+            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
+            gap: 0.375rem;
+        }
+
+        .emotion-history::-webkit-scrollbar {
+            width: 6px;
+        }
+
+        .emotion-history::-webkit-scrollbar-track {
+            background: transparent;
+        }
+
+        .emotion-history::-webkit-scrollbar-thumb {
+            background: var(--border);
+            border-radius: 3px;
+        }
+
+        .history-entry {
+            display: flex;
+            align-items: center;
+            gap: 0.625rem;
+            padding: 0.5rem 0.75rem;
+            background: var(--bg-primary);
+            border-radius: 6px;
+            border: 1px solid var(--border-light);
+        }
+
+        .history-emoji {
+            font-size: 1.25rem;
+        }
+
+        .history-info {
+            flex: 1;
+            min-width: 0;
+        }
+
+        .history-label {
+            font-size: 0.8125rem;
+            font-weight: 500;
+            color: var(--text-primary);
+        }
+
+        .history-time {
+            font-size: 0.6875rem;
+            font-family: var(--font-mono);
+            color: var(--text-muted);
+        }
+
+        .history-confidence {
+            font-size: 0.75rem;
+            font-family: var(--font-mono);
+            color: var(--text-secondary);
+        }
+
+        /* Empty state */
+        .empty-state {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            padding: 2rem;
+            color: var(--text-muted);
+            text-align: center;
+        }
+
+        .empty-state svg {
+            width: 40px;
+            height: 40px;
+            margin-bottom: 0.75rem;
+            opacity: 0.4;
+        }
+
+        .empty-state p {
+            font-size: 0.8125rem;
+        }
+
+        /* Error state */
+        .error-message {
+            color: var(--error);
+        }
+
+        /* Emotion colors */
+        .emotion-anger { background: #ef4444; }
+        .emotion-contempt { background: #8b5cf6; }
+        .emotion-disgust { background: #22c55e; }
+        .emotion-fear { background: #a855f7; }
+        .emotion-happiness { background: #eab308; }
+        .emotion-neutral { background: #6b7280; }
+        .emotion-sadness { background: #3b82f6; }
+        .emotion-surprise { background: #f97316; }
+    </style>
+</head>
+<body>
+    <header>
+        <div class="logo">
+            <div class="logo-mark">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                    <circle cx="12" cy="12" r="10"/>
+                    <path d="M8 14s1.5 2 4 2 4-2 4-2"/>
+                    <line x1="9" y1="9" x2="9.01" y2="9"/>
+                    <line x1="15" y1="9" x2="15.01" y2="9"/>
+                </svg>
+            </div>
+            <h1>Emotion Preview</h1>
+        </div>
+        <div class="connection-status">
+            <div class="status-indicator" id="statusDot"></div>
+            <span id="statusText">Initializing</span>
+        </div>
+    </header>
+
+    <div class="container">
+        <div class="room-info" id="roomInfo">
+            Connecting to room...
+        </div>
+
+        <div class="tabs-wrapper">
+            <div class="tabs" id="tabs">
+                <button class="tab-btn active" data-participant="__all__">
+                    All <span class="count" id="allCount">0</span>
+                </button>
+            </div>
+        </div>
+
+        <div class="main-content">
+            <!-- Video Panel -->
+            <div class="video-panel">
+                <div class="video-container" id="videoContainer">
+                    <div class="video-placeholder" id="videoPlaceholder">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                            <rect x="2" y="2" width="20" height="20" rx="2.18" ry="2.18"/>
+                            <line x1="7" y1="2" x2="7" y2="22"/>
+                            <line x1="17" y1="2" x2="17" y2="22"/>
+                            <line x1="2" y1="12" x2="22" y2="12"/>
+                            <line x1="2" y1="7" x2="7" y2="7"/>
+                            <line x1="2" y1="17" x2="7" y2="17"/>
+                            <line x1="17" y1="17" x2="22" y2="17"/>
+                            <line x1="17" y1="7" x2="22" y2="7"/>
+                        </svg>
+                        <p>Waiting for video</p>
+                    </div>
+                </div>
+                <div class="video-info">
+                    <span id="videoParticipant">No participant selected</span>
+                    <span id="videoStats"></span>
+                </div>
+            </div>
+
+            <!-- Emotion Sidebar -->
+            <div class="emotion-sidebar">
+                <div class="sidebar-section">
+                    <div class="section-title">Current Emotion</div>
+                    <div class="current-emotion" id="currentEmotion">
+                        <span class="emotion-emoji">-</span>
+                        <div class="emotion-details">
+                            <div class="emotion-label">Waiting...</div>
+                            <div class="emotion-confidence">-</div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="sidebar-section">
+                    <div class="section-title">Distribution</div>
+                    <div class="emotion-bars" id="emotionBars">
+                        <!-- Generated dynamically -->
+                    </div>
+                </div>
+
+                <div class="sidebar-section history-section">
+                    <div class="section-title">History</div>
+                    <div class="emotion-history" id="emotionHistory">
+                        <div class="empty-state">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                                <circle cx="12" cy="12" r="10"/>
+                                <path d="M8 14s1.5 2 4 2 4-2 4-2"/>
+                                <line x1="9" y1="9" x2="9.01" y2="9"/>
+                                <line x1="15" y1="9" x2="15.01" y2="9"/>
+                            </svg>
+                            <p>Waiting for emotions</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const { Room, RoomEvent, Track } = LivekitClient;
+
+        // Emotion emoji mapping
+        const EMOTION_EMOJI = {
+            'Anger': '😠',
+            'Contempt': '😏',
+            'Disgust': '🤢',
+            'Fear': '😨',
+            'Happiness': '😊',
+            'Neutral': '😐',
+            'Sadness': '😢',
+            'Surprise': '😲'
+        };
+
+        const EMOTION_COLORS = {
+            'Anger': 'emotion-anger',
+            'Contempt': 'emotion-contempt',
+            'Disgust': 'emotion-disgust',
+            'Fear': 'emotion-fear',
+            'Happiness': 'emotion-happiness',
+            'Neutral': 'emotion-neutral',
+            'Sadness': 'emotion-sadness',
+            'Surprise': 'emotion-surprise'
+        };
+
+        const EMOTION_CLASSES = ['Anger', 'Contempt', 'Disgust', 'Fear', 'Happiness', 'Neutral', 'Sadness', 'Surprise'];
+
+        // State
+        let room = null;
+        let currentParticipant = '__all__';
+        let emotions = {};  // { participant_id: [emotion_events] }
+        let videoTracks = {};  // { participant_id: track }
+        let currentVideoParticipant = null;
+
+        // DOM elements
+        const statusDot = document.getElementById('statusDot');
+        const statusText = document.getElementById('statusText');
+        const roomInfo = document.getElementById('roomInfo');
+        const tabs = document.getElementById('tabs');
+        const allCountEl = document.getElementById('allCount');
+        const videoContainer = document.getElementById('videoContainer');
+        const videoPlaceholder = document.getElementById('videoPlaceholder');
+        const videoParticipantEl = document.getElementById('videoParticipant');
+        const videoStatsEl = document.getElementById('videoStats');
+        const currentEmotionEl = document.getElementById('currentEmotion');
+        const emotionBarsEl = document.getElementById('emotionBars');
+        const emotionHistoryEl = document.getElementById('emotionHistory');
+
+        function setStatus(status, text) {
+            statusDot.className = 'status-indicator ' + status;
+            statusText.textContent = text;
+        }
+
+        function formatTime(dateStr) {
+            const date = new Date(dateStr);
+            return date.toLocaleTimeString('en-US', {
+                hour12: false,
+                hour: '2-digit',
+                minute: '2-digit',
+                second: '2-digit'
+            });
+        }
+
+        function initEmotionBars() {
+            emotionBarsEl.innerHTML = EMOTION_CLASSES.map(emotion => `
+                <div class="emotion-bar-row">
+                    <span class="emotion-bar-label">${EMOTION_EMOJI[emotion]} ${emotion}</span>
+                    <div class="emotion-bar-track">
+                        <div class="emotion-bar-fill ${EMOTION_COLORS[emotion]}" data-emotion="${emotion}" style="width: 0%"></div>
+                    </div>
+                    <span class="emotion-bar-value" data-emotion="${emotion}">0%</span>
+                </div>
+            `).join('');
+        }
+
+        function updateCurrentEmotion(emotionData) {
+            if (!emotionData || !emotionData.detections || emotionData.detections.length === 0) {
+                return;
+            }
+
+            // Get first detection (assuming single face for now)
+            const detection = emotionData.detections[0];
+            if (!detection.emotion) return;
+
+            const label = detection.emotion.label;
+            const confidence = detection.emotion.confidence;
+            const probabilities = detection.emotion.probabilities || {};
+
+            // Update current emotion display
+            currentEmotionEl.innerHTML = `
+                <span class="emotion-emoji">${EMOTION_EMOJI[label] || '?'}</span>
+                <div class="emotion-details">
+                    <div class="emotion-label">${label}</div>
+                    <div class="emotion-confidence">${Math.round(confidence * 100)}% confidence</div>
+                </div>
+            `;
+
+            // Update distribution bars
+            EMOTION_CLASSES.forEach(emotion => {
+                const prob = probabilities[emotion] || 0;
+                const fill = emotionBarsEl.querySelector(`.emotion-bar-fill[data-emotion="${emotion}"]`);
+                const value = emotionBarsEl.querySelector(`.emotion-bar-value[data-emotion="${emotion}"]`);
+                if (fill) fill.style.width = `${Math.round(prob * 100)}%`;
+                if (value) value.textContent = `${Math.round(prob * 100)}%`;
+            });
+        }
+
+        function addHistoryEntry(emotionData) {
+            if (!emotionData || !emotionData.detections || emotionData.detections.length === 0) {
+                return;
+            }
+
+            const detection = emotionData.detections[0];
+            if (!detection.emotion) return;
+
+            const label = detection.emotion.label;
+            const confidence = detection.emotion.confidence;
+            const timestamp = emotionData.frame_timestamp_utc || emotionData.timestamp_utc;
+
+            // Remove empty state if present
+            const emptyState = emotionHistoryEl.querySelector('.empty-state');
+            if (emptyState) emptyState.remove();
+
+            const entry = document.createElement('div');
+            entry.className = 'history-entry';
+            entry.innerHTML = `
+                <span class="history-emoji">${EMOTION_EMOJI[label] || '?'}</span>
+                <div class="history-info">
+                    <div class="history-label">${label}</div>
+                    <div class="history-time">${formatTime(timestamp)}</div>
+                </div>
+                <span class="history-confidence">${Math.round(confidence * 100)}%</span>
+            `;
+
+            // Insert at top
+            emotionHistoryEl.insertBefore(entry, emotionHistoryEl.firstChild);
+
+            // Keep only last 50 entries
+            while (emotionHistoryEl.children.length > 50) {
+                emotionHistoryEl.removeChild(emotionHistoryEl.lastChild);
+            }
+        }
+
+        function updateTabs() {
+            const participants = Object.keys(emotions);
+
+            tabs.querySelectorAll('.tab-btn:not([data-participant="__all__"])').forEach(btn => btn.remove());
+
+            participants.forEach(participantId => {
+                const count = emotions[participantId].length;
+                const btn = document.createElement('button');
+                btn.className = 'tab-btn' + (currentParticipant === participantId ? ' active' : '');
+                btn.dataset.participant = participantId;
+                btn.innerHTML = `${participantId} <span class="count">${count}</span>`;
+                btn.onclick = () => selectTab(participantId);
+                tabs.appendChild(btn);
+            });
+
+            const totalCount = Object.values(emotions).flat().length;
+            allCountEl.textContent = totalCount;
+
+            tabs.querySelector('[data-participant="__all__"]').className =
+                'tab-btn' + (currentParticipant === '__all__' ? ' active' : '');
+        }
+
+        function selectTab(participantId) {
+            currentParticipant = participantId;
+
+            tabs.querySelectorAll('.tab-btn').forEach(btn => {
+                btn.classList.toggle('active', btn.dataset.participant === participantId);
+            });
+
+            // Switch video if participant has video
+            if (participantId !== '__all__' && videoTracks[participantId]) {
+                attachVideo(participantId);
+            } else if (participantId === '__all__') {
+                // Show first available video
+                const firstParticipant = Object.keys(videoTracks)[0];
+                if (firstParticipant) {
+                    attachVideo(firstParticipant);
+                }
+            }
+
+            // Refresh display
+            renderEmotions();
+        }
+
+        function renderEmotions() {
+            let items = [];
+
+            if (currentParticipant === '__all__') {
+                items = Object.values(emotions).flat().sort((a, b) =>
+                    new Date(b.frame_timestamp_utc || b.timestamp_utc) - new Date(a.frame_timestamp_utc || a.timestamp_utc)
+                );
+            } else {
+                items = (emotions[currentParticipant] || []).slice().reverse();
+            }
+
+            // Clear and rebuild history
+            emotionHistoryEl.innerHTML = '';
+
+            if (items.length === 0) {
+                emotionHistoryEl.innerHTML = `
+                    <div class="empty-state">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                            <circle cx="12" cy="12" r="10"/>
+                            <path d="M8 14s1.5 2 4 2 4-2 4-2"/>
+                            <line x1="9" y1="9" x2="9.01" y2="9"/>
+                            <line x1="15" y1="9" x2="15.01" y2="9"/>
+                        </svg>
+                        <p>Waiting for emotions</p>
+                    </div>
+                `;
+                return;
+            }
+
+            // Show latest emotion
+            if (items.length > 0) {
+                updateCurrentEmotion(items[0]);
+            }
+
+            // Add history entries (limit to 50)
+            items.slice(0, 50).forEach(emotionData => {
+                if (!emotionData.detections || emotionData.detections.length === 0) return;
+                const detection = emotionData.detections[0];
+                if (!detection.emotion) return;
+
+                const label = detection.emotion.label;
+                const confidence = detection.emotion.confidence;
+                const timestamp = emotionData.frame_timestamp_utc || emotionData.timestamp_utc;
+
+                const entry = document.createElement('div');
+                entry.className = 'history-entry';
+                entry.innerHTML = `
+                    <span class="history-emoji">${EMOTION_EMOJI[label] || '?'}</span>
+                    <div class="history-info">
+                        <div class="history-label">${label}</div>
+                        <div class="history-time">${formatTime(timestamp)}</div>
+                    </div>
+                    <span class="history-confidence">${Math.round(confidence * 100)}%</span>
+                `;
+                emotionHistoryEl.appendChild(entry);
+            });
+        }
+
+        function attachVideo(participantId) {
+            const track = videoTracks[participantId];
+            if (!track) return;
+
+            // Clear existing video
+            const existingVideo = videoContainer.querySelector('video');
+            if (existingVideo) existingVideo.remove();
+
+            // Hide placeholder
+            videoPlaceholder.style.display = 'none';
+
+            // Attach new video
+            const videoElement = track.attach();
+            videoElement.style.maxWidth = '100%';
+            videoElement.style.maxHeight = '100%';
+            videoContainer.appendChild(videoElement);
+
+            currentVideoParticipant = participantId;
+            videoParticipantEl.textContent = participantId;
+        }
+
+        function handleTrackSubscribed(track, publication, participant) {
+            if (track.kind !== Track.Kind.Video) return;
+
+            const participantId = participant.identity;
+            videoTracks[participantId] = track;
+
+            // Auto-attach first video
+            if (!currentVideoParticipant) {
+                attachVideo(participantId);
+            }
+
+            // If this is the selected participant, attach
+            if (currentParticipant === participantId) {
+                attachVideo(participantId);
+            }
+        }
+
+        function handleTrackUnsubscribed(track, publication, participant) {
+            if (track.kind !== Track.Kind.Video) return;
+
+            const participantId = participant.identity;
+            delete videoTracks[participantId];
+
+            if (currentVideoParticipant === participantId) {
+                const existingVideo = videoContainer.querySelector('video');
+                if (existingVideo) existingVideo.remove();
+                videoPlaceholder.style.display = 'flex';
+                currentVideoParticipant = null;
+                videoParticipantEl.textContent = 'No participant selected';
+
+                // Switch to another participant if available
+                const nextParticipant = Object.keys(videoTracks)[0];
+                if (nextParticipant) {
+                    attachVideo(nextParticipant);
+                }
+            }
+        }
+
+        function handleData(payload, participant, kind, topic) {
+            if (topic !== 'agent-artifacts') return;
+
+            try {
+                const data = JSON.parse(new TextDecoder().decode(payload));
+
+                // Handle both face_emotion and emotion artifacts
+                if (data.kind !== 'face_emotion' && data.kind !== 'emotion') return;
+
+                const participantId = data.participant_id;
+
+                if (!emotions[participantId]) {
+                    emotions[participantId] = [];
+                }
+
+                emotions[participantId].push(data);
+
+                // Keep only last 100 per participant
+                if (emotions[participantId].length > 100) {
+                    emotions[participantId] = emotions[participantId].slice(-100);
+                }
+
+                updateTabs();
+
+                // Update display if this participant is selected or showing all
+                if (currentParticipant === '__all__' || currentParticipant === participantId) {
+                    updateCurrentEmotion(data);
+                    addHistoryEntry(data);
+                }
+
+            } catch (e) {
+                console.error('Failed to parse data:', e);
+            }
+        }
+
+        async function init() {
+            try {
+                setStatus('connecting', 'Fetching token');
+                initEmotionBars();
+
+                const response = await fetch('/token');
+                if (!response.ok) {
+                    throw new Error(`Failed to fetch token: ${response.status}`);
+                }
+
+                const { token, livekit_url, room_name } = await response.json();
+
+                roomInfo.innerHTML = `Room: <strong>${room_name}</strong>`;
+                setStatus('connecting', 'Connecting');
+
+                room = new Room();
+
+                room.on(RoomEvent.Connected, () => {
+                    setStatus('connected', 'Connected');
+                });
+
+                room.on(RoomEvent.Disconnected, () => {
+                    setStatus('error', 'Disconnected');
+                });
+
+                room.on(RoomEvent.TrackSubscribed, handleTrackSubscribed);
+                room.on(RoomEvent.TrackUnsubscribed, handleTrackUnsubscribed);
+                room.on(RoomEvent.DataReceived, handleData);
+
+                await room.connect(livekit_url, token);
+
+            } catch (e) {
+                console.error('Init error:', e);
+                setStatus('error', 'Error');
+                roomInfo.innerHTML = `<span class="error-message">Error: ${e.message}</span>`;
+            }
+        }
+
+        tabs.querySelector('[data-participant="__all__"]').onclick = () => selectTab('__all__');
+
+        init();
+    </script>
+</body>
+</html>

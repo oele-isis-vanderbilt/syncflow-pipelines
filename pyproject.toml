@@ -1,21 +1,35 @@
 [project]
-name = "syncflow-stt"
-version = "0.1.0"
-description = "LiveKit Speech-to-Text transcription service with NVIDIA Riva for SyncFlow Streams"
+name = "syncflow-pipelines"
+version = "0.2.0"
+description = "LiveKit pipeline framework for STT and vision processing"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
-    "livekit-agents[nvidia]~=1.5",
+    "livekit>=0.13",
     "pydantic-settings>=2.0",
     "typer>=0.9",
     "rich>=13.0",
     "aio-pika>=9.0",
     "aiohttp>=3.9",
     "syncflow",
+    "numpy>=1.24",
+]
+
+[project.optional-dependencies]
+stt = [
+    "livekit-agents[nvidia]~=1.5",
+]
+vision = [
+    "online-face-detection[trt]>=0.2",
+    "online-emotion-detection[trt,torch]>=0.2",
+]
+all = [
+    "syncflow-pipelines[stt,vision]",
 ]
 
 [project.scripts]
-syncflow-stt = "syncflow_stt.cli:main"
+syncflow-pipeline = "syncflow_pipelines.cli:main"
+syncflow-stt = "syncflow_pipelines.cli:main_stt_compat"
 
 [build-system]
 requires = ["hatchling"]

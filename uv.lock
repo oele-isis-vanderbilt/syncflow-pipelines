@@ -1074,6 +1074,34 @@ wheels = [
 ]
 
 [[package]]
+name = "online-emotion-detection"
+version = "0.2.1"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "numpy" },
+    { name = "opencv-python" },
+    { name = "tqdm" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/1e/90/423ec97d4928f63fa35e438f412120df010cfd5832a77bf5cdadc5a98b1b/online_emotion_detection-0.2.1.tar.gz", hash = "sha256:dbf1f44c427dd467947dd9dc99765abf153c169e7817499cd165323c3b845f9f", size = 46092, upload-time = "2026-06-17T20:42:14.925Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/98/ae/627ad0b70fe866e49187ec631ed400d2b7df30d6cdffab172fe81b3c0627/online_emotion_detection-0.2.1-py3-none-any.whl", hash = "sha256:b78a2b740422eac379f324395911163053244654bbea1884f8e2594e95535a81", size = 59240, upload-time = "2026-06-17T20:42:14.024Z" },
+]
+
+[[package]]
+name = "online-face-detection"
+version = "0.2.1"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "numpy" },
+    { name = "opencv-python" },
+    { name = "tqdm" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/48/0a/20a72ad4d654493f13174c343fe0923acd9538d8c7344bc1a5f224502775/online_face_detection-0.2.1.tar.gz", hash = "sha256:a8316955434f498e20a00308a5e4591a2cd9349bec3a187ce4ae1fee6197db21", size = 49208, upload-time = "2026-06-17T20:41:22.691Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/bb/fb/0b658e60cadb6370a8dd6eacf1478d1bcc7313427ca2bf0981e4e9df19fa/online_face_detection-0.2.1-py3-none-any.whl", hash = "sha256:2fd273eba04c6dab602624e4b5e81ade5e892204f91c9de2db8d1eeda90ab950", size = 62236, upload-time = "2026-06-17T20:41:23.854Z" },
+]
+
+[[package]]
 name = "openai"
 version = "2.41.0"
 source = { registry = "https://pypi.org/simple" }
@@ -1090,6 +1118,24 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/3c/a6/5815fe2e2aca74b36c650d1bd43b69827cee568073d0d2d9b6fc5aaac80c/openai-2.41.0.tar.gz", hash = "sha256:db5c362acd6604b84f076abbefa66826ea4b46ecba2954ed866e6a149a1352c0", size = 783525, upload-time = "2026-06-03T22:39:40.719Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/be/51/d82bb424e8aa372190c5233253a2ceb399a778747d18b42cff487411e663/openai-2.41.0-py3-none-any.whl", hash = "sha256:20cc7952e8501c7e5773dd2ef7be437bae9cb549044902e1041a83a54516e375", size = 1353378, upload-time = "2026-06-03T22:39:38.964Z" },
+]
+
+[[package]]
+name = "opencv-python"
+version = "4.13.0.92"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "numpy" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/fc/6f/5a28fef4c4a382be06afe3938c64cc168223016fa520c5abaf37e8862aa5/opencv_python-4.13.0.92-cp37-abi3-macosx_13_0_arm64.whl", hash = "sha256:caf60c071ec391ba51ed00a4a920f996d0b64e3e46068aac1f646b5de0326a19", size = 46247052, upload-time = "2026-02-05T07:01:25.046Z" },
+    { url = "https://files.pythonhosted.org/packages/08/ac/6c98c44c650b8114a0fb901691351cfb3956d502e8e9b5cd27f4ee7fbf2f/opencv_python-4.13.0.92-cp37-abi3-macosx_14_0_x86_64.whl", hash = "sha256:5868a8c028a0b37561579bfb8ac1875babdc69546d236249fff296a8c010ccf9", size = 32568781, upload-time = "2026-02-05T07:01:41.379Z" },
+    { url = "https://files.pythonhosted.org/packages/3e/51/82fed528b45173bf629fa44effb76dff8bc9f4eeaee759038362dfa60237/opencv_python-4.13.0.92-cp37-abi3-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:0bc2596e68f972ca452d80f444bc404e08807d021fbba40df26b61b18e01838a", size = 47685527, upload-time = "2026-02-05T06:59:11.24Z" },
+    { url = "https://files.pythonhosted.org/packages/db/07/90b34a8e2cf9c50fe8ed25cac9011cde0676b4d9d9c973751ac7616223a2/opencv_python-4.13.0.92-cp37-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:402033cddf9d294693094de5ef532339f14ce821da3ad7df7c9f6e8316da32cf", size = 70460872, upload-time = "2026-02-05T06:59:19.162Z" },
+    { url = "https://files.pythonhosted.org/packages/02/6d/7a9cc719b3eaf4377b9c2e3edeb7ed3a81de41f96421510c0a169ca3cfd4/opencv_python-4.13.0.92-cp37-abi3-manylinux_2_28_aarch64.whl", hash = "sha256:bccaabf9eb7f897ca61880ce2869dcd9b25b72129c28478e7f2a5e8dee945616", size = 46708208, upload-time = "2026-02-05T06:59:15.419Z" },
+    { url = "https://files.pythonhosted.org/packages/fd/55/b3b49a1b97aabcfbbd6c7326df9cb0b6fa0c0aefa8e89d500939e04aa229/opencv_python-4.13.0.92-cp37-abi3-manylinux_2_28_x86_64.whl", hash = "sha256:620d602b8f7d8b8dab5f4b99c6eb353e78d3fb8b0f53db1bd258bb1aa001c1d5", size = 72927042, upload-time = "2026-02-05T06:59:23.389Z" },
+    { url = "https://files.pythonhosted.org/packages/fb/17/de5458312bcb07ddf434d7bfcb24bb52c59635ad58c6e7c751b48949b009/opencv_python-4.13.0.92-cp37-abi3-win32.whl", hash = "sha256:372fe164a3148ac1ca51e5f3ad0541a4a276452273f503441d718fab9c5e5f59", size = 30932638, upload-time = "2026-02-05T07:02:14.98Z" },
+    { url = "https://files.pythonhosted.org/packages/e9/a5/1be1516390333ff9be3a9cb648c9f33df79d5096e5884b5df71a588af463/opencv_python-4.13.0.92-cp37-abi3-win_amd64.whl", hash = "sha256:423d934c9fafb91aad38edf26efb46da91ffbc05f3f59c4b0c72e699720706f5", size = 40212062, upload-time = "2026-02-05T07:02:12.724Z" },
 ]
 
 [[package]]
@@ -1582,29 +1628,50 @@ dependencies = [
 ]
 
 [[package]]
-name = "syncflow-stt"
-version = "0.1.0"
+name = "syncflow-pipelines"
+version = "0.2.0"
 source = { editable = "." }
 dependencies = [
     { name = "aio-pika" },
     { name = "aiohttp" },
-    { name = "livekit-agents", extra = ["nvidia"] },
+    { name = "livekit" },
+    { name = "numpy" },
     { name = "pydantic-settings" },
     { name = "rich" },
     { name = "syncflow" },
     { name = "typer" },
 ]
 
+[package.optional-dependencies]
+all = [
+    { name = "livekit-agents", extra = ["nvidia"] },
+    { name = "online-emotion-detection" },
+    { name = "online-face-detection" },
+]
+stt = [
+    { name = "livekit-agents", extra = ["nvidia"] },
+]
+vision = [
+    { name = "online-emotion-detection" },
+    { name = "online-face-detection" },
+]
+
 [package.metadata]
 requires-dist = [
     { name = "aio-pika", specifier = ">=9.0" },
     { name = "aiohttp", specifier = ">=3.9" },
-    { name = "livekit-agents", extras = ["nvidia"], specifier = "~=1.5" },
+    { name = "livekit", specifier = ">=0.13" },
+    { name = "livekit-agents", extras = ["nvidia"], marker = "extra == 'stt'", specifier = "~=1.5" },
+    { name = "numpy", specifier = ">=1.24" },
+    { name = "online-emotion-detection", marker = "extra == 'vision'", specifier = ">=0.2" },
+    { name = "online-face-detection", marker = "extra == 'vision'", specifier = ">=0.2" },
     { name = "pydantic-settings", specifier = ">=2.0" },
     { name = "rich", specifier = ">=13.0" },
     { name = "syncflow", git = "https://github.com/oele-isis-vanderbilt/syncflow-python-client.git" },
+    { name = "syncflow-pipelines", extras = ["stt", "vision"], marker = "extra == 'all'" },
     { name = "typer", specifier = ">=0.9" },
 ]
+provides-extras = ["stt", "vision", "all"]
 
 [[package]]
 name = "tqdm"

@@ -1,4 +1,4 @@
-"""HTTP server for transcript preview UI.
+"""HTTP server for emotion preview UI.
 
 Serves the static HTML page and provides a token endpoint
 for the browser to connect to LiveKit via the JS SDK.
@@ -13,20 +13,20 @@ from aiohttp import web
 from syncflow.project_client import ProjectClient
 from syncflow.models import TokenRequest, VideoGrantsWrapper
 
-from .config import SyncFlowConfig
+from ..config import SyncFlowConfig
 
 logger = logging.getLogger(__name__)
 
 # Path to static files directory
-STATIC_DIR = Path(__file__).parent / "static"
+STATIC_DIR = Path(__file__).parent.parent / "static"
 
 
-class PreviewServer:
-    """HTTP server for transcript preview.
+class EmotionPreviewServer:
+    """HTTP server for emotion preview.
 
     Provides:
-    - GET / - Serves index.html
-    - GET /token - Returns LiveKit token for browser connection
+    - GET / - Serves emotion.html
+    - GET /token - Returns LiveKit token for browser connection (with video subscribe)
     """
 
     def __init__(
@@ -72,7 +72,7 @@ class PreviewServer:
         site = web.TCPSite(self._runner, "localhost", self.port)
         await site.start()
 
-        logger.info("Preview server running at http://localhost:%d", self.port)
+        logger.info("Emotion preview server running at http://localhost:%d", self.port)
 
     async def stop(self) -> None:
         """Stop the HTTP server and cleanup."""
@@ -83,19 +83,19 @@ class PreviewServer:
             await self._client.aclose()
 
     async def _handle_index(self, request: web.Request) -> web.Response:  # noqa: ARG002
-        """Serve the index.html file."""
-        index_path = STATIC_DIR / "index.html"
+        """Serve the emotion.html file."""
+        index_path = STATIC_DIR / "emotion.html"
 
         if not index_path.exists():
             return web.Response(
-                text="index.html not found",
+                text="emotion.html not found",
                 status=404,
             )
 
         return web.FileResponse(index_path)
 
     async def _handle_token(self, request: web.Request) -> web.Response:  # noqa: ARG002
-        """Generate and return a viewer token."""
+        """Generate and return a viewer token with video subscription."""
         if self._client is None or self._room_name is None:
             return web.Response(
                 text=json.dumps({"error": "Server not initialized"}),
@@ -104,18 +104,18 @@ class PreviewServer:
             )
 
         try:
-            # Create viewer-only grants (subscribe only, no publish)
+            # Create viewer grants with video subscription (for emotion display with video)
             video_grants = VideoGrantsWrapper(
                 room=self._room_name,
                 room_join=True,
-                can_subscribe=True,
+                can_subscribe=True,  # Subscribe to video and data
                 can_publish=False,
                 can_publish_data=False,
             )
 
             token_request = TokenRequest(
-                identity="transcript-viewer",
-                name="Transcript Viewer",
+                identity="emotion-viewer",
+                name="Emotion Viewer",
                 video_grants=video_grants,
             )
 
