@@ -228,10 +228,28 @@
             min-height: 300px;
         }
 
-        .video-container video {
+        .video-wrapper {
+            position: relative;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            width: 100%;
+            height: 100%;
+        }
+
+        .video-wrapper video {
             max-width: 100%;
             max-height: 100%;
             object-fit: contain;
+        }
+
+        #overlayCanvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
         }
 
         .video-placeholder {
@@ -287,14 +305,56 @@
             margin-bottom: 0.75rem;
         }
 
-        /* Current emotion display */
+        /* Face count display */
+        .face-count {
+            font-size: 1.5rem;
+            font-weight: 600;
+            color: var(--text-primary);
+            padding: 0.5rem 0;
+        }
+
+        /* Current emotions display - supports multiple faces */
         .current-emotion {
             display: flex;
+            flex-direction: column;
+            gap: 0.5rem;
+        }
+
+        .face-card {
+            display: flex;
             align-items: center;
-            gap: 1rem;
-            padding: 1rem;
+            gap: 0.75rem;
+            padding: 0.75rem;
             background: var(--bg-primary);
             border-radius: 8px;
+            border: 1px solid var(--border-light);
+        }
+
+        .face-index {
+            font-size: 0.6875rem;
+            font-weight: 600;
+            color: white;
+            background: var(--accent);
+            padding: 0.125rem 0.375rem;
+            border-radius: 4px;
+        }
+
+        .face-emoji {
+            font-size: 1.5rem;
+            line-height: 1;
+        }
+
+        .face-label {
+            flex: 1;
+            font-size: 0.9375rem;
+            font-weight: 500;
+            color: var(--text-primary);
+        }
+
+        .face-conf {
+            font-size: 0.8125rem;
+            font-family: var(--font-mono);
+            color: var(--text-secondary);
         }
 
         .emotion-emoji {
@@ -499,6 +559,9 @@
             <!-- Video Panel -->
             <div class="video-panel">
                 <div class="video-container" id="videoContainer">
+                    <div class="video-wrapper" id="videoWrapper" style="display: none;">
+                        <canvas id="overlayCanvas"></canvas>
+                    </div>
                     <div class="video-placeholder" id="videoPlaceholder">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
                             <rect x="2" y="2" width="20" height="20" rx="2.18" ry="2.18"/>
@@ -522,12 +585,16 @@
             <!-- Emotion Sidebar -->
             <div class="emotion-sidebar">
                 <div class="sidebar-section">
-                    <div class="section-title">Current Emotion</div>
+                    <div class="section-title">Detected</div>
+                    <div class="face-count" id="faceCount">Faces: 0</div>
+                </div>
+
+                <div class="sidebar-section">
+                    <div class="section-title">Current Emotions</div>
                     <div class="current-emotion" id="currentEmotion">
-                        <span class="emotion-emoji">-</span>
-                        <div class="emotion-details">
-                            <div class="emotion-label">Waiting...</div>
-                            <div class="emotion-confidence">-</div>
+                        <div class="face-card">
+                            <span class="face-emoji">-</span>
+                            <span class="face-label">Waiting...</span>
                         </div>
                     </div>
                 </div>
@@ -585,12 +652,25 @@
 
         const EMOTION_CLASSES = ['Anger', 'Contempt', 'Disgust', 'Fear', 'Happiness', 'Neutral', 'Sadness', 'Surprise'];
 
+        // Hex colors for canvas drawing
+        const EMOTION_HEX_COLORS = {
+            'Anger': '#ef4444',
+            'Contempt': '#8b5cf6',
+            'Disgust': '#22c55e',
+            'Fear': '#a855f7',
+            'Happiness': '#eab308',
+            'Neutral': '#6b7280',
+            'Sadness': '#3b82f6',
+            'Surprise': '#f97316'
+        };
+
         // State
         let room = null;
         let currentParticipant = '__all__';
         let emotions = {};  // { participant_id: [emotion_events] }
         let videoTracks = {};  // { participant_id: track }
         let currentVideoParticipant = null;
+        let latestEmotionData = null;  // Store for overlay redrawing
 
         // DOM elements
         const statusDot = document.getElementById('statusDot');
@@ -599,9 +679,12 @@
         const tabs = document.getElementById('tabs');
         const allCountEl = document.getElementById('allCount');
         const videoContainer = document.getElementById('videoContainer');
+        const videoWrapper = document.getElementById('videoWrapper');
         const videoPlaceholder = document.getElementById('videoPlaceholder');
         const videoParticipantEl = document.getElementById('videoParticipant');
         const videoStatsEl = document.getElementById('videoStats');
+        const overlayCanvas = document.getElementById('overlayCanvas');
+        const faceCountEl = document.getElementById('faceCount');
         const currentEmotionEl = document.getElementById('currentEmotion');
         const emotionBarsEl = document.getElementById('emotionBars');
         const emotionHistoryEl = document.getElementById('emotionHistory');
@@ -621,6 +704,73 @@
             });
         }
 
+        function drawOverlay(emotionData) {
+            const video = videoWrapper.querySelector('video');
+            if (!video || !overlayCanvas || !emotionData?.detections) return;
+
+            // Get video display dimensions
+            const videoRect = video.getBoundingClientRect();
+            const wrapperRect = videoWrapper.getBoundingClientRect();
+
+            // Set canvas size to match wrapper
+            overlayCanvas.width = wrapperRect.width;
+            overlayCanvas.height = wrapperRect.height;
+
+            const ctx = overlayCanvas.getContext('2d');
+            ctx.clearRect(0, 0, overlayCanvas.width, overlayCanvas.height);
+
+            // Calculate video position within wrapper (centered)
+            const videoDisplayWidth = video.offsetWidth;
+            const videoDisplayHeight = video.offsetHeight;
+            const offsetX = (wrapperRect.width - videoDisplayWidth) / 2;
+            const offsetY = (wrapperRect.height - videoDisplayHeight) / 2;
+
+            // Scale factors from original video to display size
+            const scaleX = videoDisplayWidth / video.videoWidth;
+            const scaleY = videoDisplayHeight / video.videoHeight;
+
+            // Draw each face
+            emotionData.detections.forEach((detection, idx) => {
+                if (!detection.face?.box) return;
+
+                const [x1, y1, x2, y2] = detection.face.box;
+                const x = offsetX + (x1 * scaleX);
+                const y = offsetY + (y1 * scaleY);
+                const w = (x2 - x1) * scaleX;
+                const h = (y2 - y1) * scaleY;
+
+                // Get color for emotion
+                const emotion = detection.emotion?.label || 'Unknown';
+                const color = EMOTION_HEX_COLORS[emotion] || '#00ff00';
+
+                // Draw bounding box
+                ctx.strokeStyle = color;
+                ctx.lineWidth = 2;
+                ctx.strokeRect(x, y, w, h);
+
+                // Draw label background
+                const confidence = detection.emotion?.confidence || 0;
+                const label = `${emotion} ${Math.round(confidence * 100)}%`;
+                ctx.font = '14px IBM Plex Sans, sans-serif';
+                const textWidth = ctx.measureText(label).width;
+                ctx.fillStyle = 'rgba(0, 0, 0, 0.7)';
+                ctx.fillRect(x, y - 22, textWidth + 8, 20);
+
+                // Draw label text
+                ctx.fillStyle = color;
+                ctx.fillText(label, x + 4, y - 6);
+
+                // Draw face index
+                const faceLabel = `Face ${idx + 1}`;
+                ctx.font = '11px IBM Plex Mono, monospace';
+                const faceLabelWidth = ctx.measureText(faceLabel).width;
+                ctx.fillStyle = color;
+                ctx.fillRect(x, y + h + 2, faceLabelWidth + 6, 16);
+                ctx.fillStyle = '#000';
+                ctx.fillText(faceLabel, x + 3, y + h + 14);
+            });
+        }
+
         function initEmotionBars() {
             emotionBarsEl.innerHTML = EMOTION_CLASSES.map(emotion => `
                 <div class="emotion-bar-row">
@@ -635,34 +785,60 @@
 
         function updateCurrentEmotion(emotionData) {
             if (!emotionData || !emotionData.detections || emotionData.detections.length === 0) {
+                faceCountEl.textContent = 'Faces: 0';
+                currentEmotionEl.innerHTML = `
+                    <div class="face-card">
+                        <span class="face-emoji">-</span>
+                        <span class="face-label">No faces detected</span>
+                    </div>
+                `;
                 return;
             }
 
-            // Get first detection (assuming single face for now)
-            const detection = emotionData.detections[0];
-            if (!detection.emotion) return;
+            // Update face count
+            const faceCount = emotionData.detections.length;
+            faceCountEl.textContent = `Faces: ${faceCount}`;
 
-            const label = detection.emotion.label;
-            const confidence = detection.emotion.confidence;
-            const probabilities = detection.emotion.probabilities || {};
+            // Build HTML for ALL faces
+            let html = '';
+            emotionData.detections.forEach((detection, idx) => {
+                if (!detection.emotion) {
+                    html += `
+                        <div class="face-card">
+                            <span class="face-index">Face ${idx + 1}</span>
+                            <span class="face-emoji">?</span>
+                            <span class="face-label">No emotion</span>
+                            <span class="face-conf">-</span>
+                        </div>
+                    `;
+                    return;
+                }
 
-            // Update current emotion display
-            currentEmotionEl.innerHTML = `
-                <span class="emotion-emoji">${EMOTION_EMOJI[label] || '?'}</span>
-                <div class="emotion-details">
-                    <div class="emotion-label">${label}</div>
-                    <div class="emotion-confidence">${Math.round(confidence * 100)}% confidence</div>
-                </div>
-            `;
-
-            // Update distribution bars
-            EMOTION_CLASSES.forEach(emotion => {
-                const prob = probabilities[emotion] || 0;
-                const fill = emotionBarsEl.querySelector(`.emotion-bar-fill[data-emotion="${emotion}"]`);
-                const value = emotionBarsEl.querySelector(`.emotion-bar-value[data-emotion="${emotion}"]`);
-                if (fill) fill.style.width = `${Math.round(prob * 100)}%`;
-                if (value) value.textContent = `${Math.round(prob * 100)}%`;
+                const label = detection.emotion.label;
+                const confidence = Math.round(detection.emotion.confidence * 100);
+                html += `
+                    <div class="face-card">
+                        <span class="face-index">Face ${idx + 1}</span>
+                        <span class="face-emoji">${EMOTION_EMOJI[label] || '?'}</span>
+                        <span class="face-label">${label}</span>
+                        <span class="face-conf">${confidence}%</span>
+                    </div>
+                `;
             });
+            currentEmotionEl.innerHTML = html;
+
+            // Update distribution bars for first face
+            const firstDetection = emotionData.detections[0];
+            if (firstDetection?.emotion?.probabilities) {
+                const probabilities = firstDetection.emotion.probabilities;
+                EMOTION_CLASSES.forEach(emotion => {
+                    const prob = probabilities[emotion] || 0;
+                    const fill = emotionBarsEl.querySelector(`.emotion-bar-fill[data-emotion="${emotion}"]`);
+                    const value = emotionBarsEl.querySelector(`.emotion-bar-value[data-emotion="${emotion}"]`);
+                    if (fill) fill.style.width = `${Math.round(prob * 100)}%`;
+                    if (value) value.textContent = `${Math.round(prob * 100)}%`;
+                });
+            }
         }
 
         function addHistoryEntry(emotionData) {
@@ -808,20 +984,27 @@
             if (!track) return;
 
             // Clear existing video
-            const existingVideo = videoContainer.querySelector('video');
+            const existingVideo = videoWrapper.querySelector('video');
             if (existingVideo) existingVideo.remove();
 
-            // Hide placeholder
+            // Hide placeholder, show wrapper
             videoPlaceholder.style.display = 'none';
+            videoWrapper.style.display = 'flex';
 
             // Attach new video
             const videoElement = track.attach();
             videoElement.style.maxWidth = '100%';
             videoElement.style.maxHeight = '100%';
-            videoContainer.appendChild(videoElement);
+            videoElement.id = 'videoElement';
+            videoWrapper.insertBefore(videoElement, overlayCanvas);
 
             currentVideoParticipant = participantId;
             videoParticipantEl.textContent = participantId;
+
+            // Clear overlay when switching participants
+            const ctx = overlayCanvas.getContext('2d');
+            ctx.clearRect(0, 0, overlayCanvas.width, overlayCanvas.height);
+            latestEmotionData = null;
         }
 
         function handleTrackSubscribed(track, publication, participant) {
@@ -848,11 +1031,13 @@
             delete videoTracks[participantId];
 
             if (currentVideoParticipant === participantId) {
-                const existingVideo = videoContainer.querySelector('video');
+                const existingVideo = videoWrapper.querySelector('video');
                 if (existingVideo) existingVideo.remove();
+                videoWrapper.style.display = 'none';
                 videoPlaceholder.style.display = 'flex';
                 currentVideoParticipant = null;
                 videoParticipantEl.textContent = 'No participant selected';
+                latestEmotionData = null;
 
                 // Switch to another participant if available
                 const nextParticipant = Object.keys(videoTracks)[0];
@@ -885,6 +1070,12 @@
                 }
 
                 updateTabs();
+
+                // Draw overlay if this is the current video participant
+                if (currentVideoParticipant === participantId) {
+                    latestEmotionData = data;
+                    drawOverlay(data);
+                }
 
                 // Update display if this participant is selected or showing all
                 if (currentParticipant === '__all__' || currentParticipant === participantId) {
@@ -936,6 +1127,13 @@
         }
 
         tabs.querySelector('[data-participant="__all__"]').onclick = () => selectTab('__all__');
+
+        // Redraw overlay on window resize
+        window.addEventListener('resize', () => {
+            if (latestEmotionData) {
+                drawOverlay(latestEmotionData);
+            }
+        });
 
         init();
     </script>
