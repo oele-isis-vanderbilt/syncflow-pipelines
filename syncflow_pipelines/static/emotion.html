@@ -521,6 +521,113 @@
         .emotion-neutral { background: #6b7280; }
         .emotion-sadness { background: #3b82f6; }
         .emotion-surprise { background: #f97316; }
+
+        /* ALL Tab Grid View */
+        .all-participants-grid {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 1rem;
+            overflow-y: auto;
+            flex: 1;
+            padding: 0.5rem 0;
+        }
+
+        .all-participants-grid::-webkit-scrollbar {
+            width: 6px;
+        }
+
+        .all-participants-grid::-webkit-scrollbar-track {
+            background: transparent;
+        }
+
+        .all-participants-grid::-webkit-scrollbar-thumb {
+            background: var(--border);
+            border-radius: 3px;
+        }
+
+        .participant-card {
+            background: var(--bg-secondary);
+            border-radius: 10px;
+            border: 1px solid var(--border-light);
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .participant-card .card-header {
+            padding: 0.625rem 0.875rem;
+            font-size: 0.8125rem;
+            font-weight: 500;
+            color: var(--text-primary);
+            border-bottom: 1px solid var(--border-light);
+            background: var(--bg-primary);
+        }
+
+        .participant-card .card-video {
+            position: relative;
+            background: #000;
+            aspect-ratio: 16 / 9;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .participant-card .card-video video {
+            width: 100%;
+            height: 100%;
+            object-fit: contain;
+        }
+
+        .participant-card .card-video canvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+        }
+
+        .participant-card .card-video .waiting-text {
+            color: var(--text-muted);
+            font-size: 0.8125rem;
+        }
+
+        .participant-card .card-emotions {
+            padding: 0.75rem;
+            display: flex;
+            flex-direction: column;
+            gap: 0.375rem;
+        }
+
+        .participant-card .card-emotion-row {
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            font-size: 0.8125rem;
+        }
+
+        .participant-card .card-emotion-row .emoji {
+            font-size: 1.125rem;
+        }
+
+        .participant-card .card-emotion-row .label {
+            flex: 1;
+            color: var(--text-primary);
+            font-weight: 500;
+        }
+
+        .participant-card .card-emotion-row .conf {
+            font-family: var(--font-mono);
+            font-size: 0.75rem;
+            color: var(--text-secondary);
+        }
+
+        .participant-card .card-no-emotion {
+            color: var(--text-muted);
+            font-size: 0.8125rem;
+            text-align: center;
+            padding: 0.5rem;
+        }
     </style>
 </head>
 <body>
@@ -555,7 +662,13 @@
             </div>
         </div>
 
-        <div class="main-content">
+        <!-- Grid view for ALL tab (shown by default since ALL is selected) -->
+        <div class="all-participants-grid" id="allGrid">
+            <!-- Participant cards will be added dynamically -->
+        </div>
+
+        <!-- Single participant view (hidden by default) -->
+        <div class="main-content" id="singleView" style="display: none;">
             <!-- Video Panel -->
             <div class="video-panel">
                 <div class="video-container" id="videoContainer">
@@ -671,6 +784,7 @@
         let videoTracks = {};  // { participant_id: track }
         let currentVideoParticipant = null;
         let latestEmotionData = null;  // Store for overlay redrawing
+        let participantCards = {};  // { participant_id: { card, video, canvas } }
 
         // DOM elements
         const statusDot = document.getElementById('statusDot');
@@ -688,6 +802,8 @@
         const currentEmotionEl = document.getElementById('currentEmotion');
         const emotionBarsEl = document.getElementById('emotionBars');
         const emotionHistoryEl = document.getElementById('emotionHistory');
+        const allGrid = document.getElementById('allGrid');
+        const singleView = document.getElementById('singleView');
 
         function setStatus(status, text) {
             statusDot.className = 'status-indicator ' + status;
@@ -877,6 +993,153 @@
             }
         }
 
+        // Create a new participant card for the grid view
+        function createParticipantCard(participantId) {
+            const card = document.createElement('div');
+            card.className = 'participant-card';
+            card.dataset.participant = participantId;
+            card.innerHTML = `
+                <div class="card-header">${participantId}</div>
+                <div class="card-video">
+                    <span class="waiting-text">Waiting for video...</span>
+                </div>
+                <div class="card-emotions">
+                    <div class="card-no-emotion">No emotions yet</div>
+                </div>
+            `;
+
+            allGrid.appendChild(card);
+
+            // Create canvas for overlay
+            const cardVideo = card.querySelector('.card-video');
+            const canvas = document.createElement('canvas');
+            cardVideo.appendChild(canvas);
+
+            participantCards[participantId] = {
+                card: card,
+                video: null,
+                canvas: canvas
+            };
+
+            return participantCards[participantId];
+        }
+
+        // Attach video to a participant card
+        function attachVideoToCard(participantId, track) {
+            let cardData = participantCards[participantId];
+            if (!cardData) {
+                cardData = createParticipantCard(participantId);
+            }
+
+            const cardVideo = cardData.card.querySelector('.card-video');
+
+            // Remove waiting text
+            const waitingText = cardVideo.querySelector('.waiting-text');
+            if (waitingText) waitingText.remove();
+
+            // Remove existing video if any
+            const existingVideo = cardVideo.querySelector('video');
+            if (existingVideo) existingVideo.remove();
+
+            // Attach video
+            const videoElement = track.attach();
+            cardVideo.insertBefore(videoElement, cardData.canvas);
+            cardData.video = videoElement;
+        }
+
+        // Update card emotions display
+        function updateCardEmotions(participantId, emotionData) {
+            const cardData = participantCards[participantId];
+            if (!cardData) return;
+
+            const emotionsDiv = cardData.card.querySelector('.card-emotions');
+            if (!emotionData?.detections || emotionData.detections.length === 0) {
+                emotionsDiv.innerHTML = '<div class="card-no-emotion">No faces detected</div>';
+                return;
+            }
+
+            // Build emotion rows for all detected faces
+            let html = '';
+            emotionData.detections.forEach((detection, idx) => {
+                if (!detection.emotion) {
+                    html += `<div class="card-emotion-row">
+                        <span class="emoji">?</span>
+                        <span class="label">Face ${idx + 1}: No emotion</span>
+                    </div>`;
+                    return;
+                }
+                const label = detection.emotion.label;
+                const confidence = Math.round(detection.emotion.confidence * 100);
+                html += `<div class="card-emotion-row">
+                    <span class="emoji">${EMOTION_EMOJI[label] || '?'}</span>
+                    <span class="label">${label}</span>
+                    <span class="conf">${confidence}%</span>
+                </div>`;
+            });
+            emotionsDiv.innerHTML = html;
+
+            // Draw overlay on card's canvas
+            drawCardOverlay(cardData, emotionData);
+        }
+
+        // Draw face boxes on card canvas
+        function drawCardOverlay(cardData, emotionData) {
+            const video = cardData.video;
+            const canvas = cardData.canvas;
+            if (!video || !canvas || !emotionData?.detections) return;
+
+            const cardVideo = cardData.card.querySelector('.card-video');
+            const rect = cardVideo.getBoundingClientRect();
+
+            canvas.width = rect.width;
+            canvas.height = rect.height;
+
+            const ctx = canvas.getContext('2d');
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // Calculate scale
+            const scaleX = video.offsetWidth / video.videoWidth;
+            const scaleY = video.offsetHeight / video.videoHeight;
+            const offsetX = (rect.width - video.offsetWidth) / 2;
+            const offsetY = (rect.height - video.offsetHeight) / 2;
+
+            emotionData.detections.forEach((detection, idx) => {
+                if (!detection.face?.box) return;
+
+                const [x1, y1, x2, y2] = detection.face.box;
+                const x = offsetX + (x1 * scaleX);
+                const y = offsetY + (y1 * scaleY);
+                const w = (x2 - x1) * scaleX;
+                const h = (y2 - y1) * scaleY;
+
+                const emotion = detection.emotion?.label || 'Unknown';
+                const color = EMOTION_HEX_COLORS[emotion] || '#00ff00';
+
+                ctx.strokeStyle = color;
+                ctx.lineWidth = 2;
+                ctx.strokeRect(x, y, w, h);
+
+                // Draw label
+                const confidence = detection.emotion?.confidence || 0;
+                const label = `${emotion} ${Math.round(confidence * 100)}%`;
+                ctx.font = '11px IBM Plex Sans, sans-serif';
+                const textWidth = ctx.measureText(label).width;
+                ctx.fillStyle = 'rgba(0, 0, 0, 0.7)';
+                ctx.fillRect(x, y - 16, textWidth + 6, 14);
+                ctx.fillStyle = color;
+                ctx.fillText(label, x + 3, y - 4);
+            });
+        }
+
+        // Remove participant card from grid
+        function removeParticipantCard(participantId) {
+            const cardData = participantCards[participantId];
+            if (cardData) {
+                cardData.card.remove();
+                delete participantCards[participantId];
+            }
+        }
+
         function updateTabs() {
             const participants = Object.keys(emotions);
 
@@ -906,19 +1169,23 @@
                 btn.classList.toggle('active', btn.dataset.participant === participantId);
             });
 
-            // Switch video if participant has video
-            if (participantId !== '__all__' && videoTracks[participantId]) {
-                attachVideo(participantId);
-            } else if (participantId === '__all__') {
-                // Show first available video
-                const firstParticipant = Object.keys(videoTracks)[0];
-                if (firstParticipant) {
-                    attachVideo(firstParticipant);
-                }
-            }
+            if (participantId === '__all__') {
+                // Show grid view, hide single view
+                allGrid.style.display = 'grid';
+                singleView.style.display = 'none';
+            } else {
+                // Show single view, hide grid view
+                allGrid.style.display = 'none';
+                singleView.style.display = 'grid';
 
-            // Refresh display
-            renderEmotions();
+                // Switch video if participant has video
+                if (videoTracks[participantId]) {
+                    attachVideo(participantId);
+                }
+
+                // Refresh display for single view
+                renderEmotions();
+            }
         }
 
         function renderEmotions() {
@@ -1013,12 +1280,15 @@
             const participantId = participant.identity;
             videoTracks[participantId] = track;
 
-            // Auto-attach first video
+            // Create card if doesn't exist and attach video to grid card
+            attachVideoToCard(participantId, track);
+
+            // Auto-attach first video to single view
             if (!currentVideoParticipant) {
                 attachVideo(participantId);
             }
 
-            // If this is the selected participant, attach
+            // If this is the selected participant, attach to single view
             if (currentParticipant === participantId) {
                 attachVideo(participantId);
             }
@@ -1029,6 +1299,9 @@
 
             const participantId = participant.identity;
             delete videoTracks[participantId];
+
+            // Remove participant card from grid
+            removeParticipantCard(participantId);
 
             if (currentVideoParticipant === participantId) {
                 const existingVideo = videoWrapper.querySelector('video');
@@ -1071,14 +1344,17 @@
 
                 updateTabs();
 
-                // Draw overlay if this is the current video participant
+                // Always update grid card for this participant
+                updateCardEmotions(participantId, data);
+
+                // Draw overlay if this is the current video participant (single view)
                 if (currentVideoParticipant === participantId) {
                     latestEmotionData = data;
                     drawOverlay(data);
                 }
 
-                // Update display if this participant is selected or showing all
-                if (currentParticipant === '__all__' || currentParticipant === participantId) {
+                // Update single view display if this participant is selected (not __all__)
+                if (currentParticipant !== '__all__' && currentParticipant === participantId) {
                     updateCurrentEmotion(data);
                     addHistoryEntry(data);
                 }

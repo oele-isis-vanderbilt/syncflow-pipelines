@@ -42,8 +42,12 @@ class FaceDetectionPipeline(VisionPipeline):
         try:
             face_detector = self.model_pool.get_face_detector()
 
-            # Run face detection
-            result = face_detector(ctx.frame)
+            # Handle async FaceStreamManager (multi-endpoint service mode)
+            if hasattr(face_detector, "detect"):
+                result = await face_detector.detect(ctx.frame, ctx.frame_index)
+            else:
+                # Sync FaceClient or embedded detector
+                result = face_detector(ctx.frame)
 
             # Check if any faces detected
             if len(result.boxes) == 0:

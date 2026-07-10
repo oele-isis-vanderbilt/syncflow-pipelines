@@ -71,8 +71,58 @@ cp .env.example .env
 | `FACE_DETECTOR_MODEL` | No | `retinaface` | Face detection model |
 | `FACE_DETECTOR_WEIGHTS` | No | `mobilenet0.25` | Model weights |
 | `FACE_DETECTOR_DEVICE` | No | `auto` | Device: `auto`, `cpu`, `cuda`, `mps` |
+| `FACE_SERVICE_URL` | No | - | Single face detection service URL (service mode) |
+| `FACE_SERVICE_URLS` | No | - | Multi-endpoint URLs for load-balanced face detection |
+| `FACE_STREAM_TARGET_FPS` | No | `30` | Target FPS for FaceStream auto-scaling |
+| `FACE_STREAM_TARGET_LATENCY_MS` | No | `150` | Target latency for FaceStream auto-scaling |
+| `FACE_STREAM_MAX_INFLIGHT` | No | `64` | Max concurrent frames in flight |
 | `EMOTION_MODEL` | No | `hsemotion` | Emotion detection model |
 | `EMOTION_WEIGHTS` | No | `enet_b0_8_best_vgaf` | Model weights |
+| `EMOTION_SERVICE_URL` | No | - | Single emotion detection service URL (service mode) |
+| `EMOTION_SERVICE_URLS` | No | - | Multi-endpoint URLs for load-balanced emotion detection |
+| `EMOTION_STREAM_TARGET_FPS` | No | `30` | Target FPS for EmotionStream auto-scaling |
+| `EMOTION_STREAM_TARGET_LATENCY_MS` | No | `150` | Target latency for EmotionStream auto-scaling |
+| `EMOTION_STREAM_MAX_INFLIGHT` | No | `64` | Max concurrent frames in flight for emotion |
+
+##### Multi-Endpoint Face Detection Service Mode
+
+For high-throughput face detection across multiple GPU servers, configure multiple endpoints:
+
+```bash
+VISION_MODE=service
+FACE_SERVICE_URLS=http://gpu0:8001,http://gpu1:8001,http://gpu2:8001
+FACE_STREAM_TARGET_FPS=30
+FACE_STREAM_TARGET_LATENCY_MS=150
+```
+
+This uses the `FaceStream` async API which:
+- Automatically load-balances across endpoints
+- Auto-scales concurrency based on latency/throughput
+- Handles out-of-order result delivery
+
+##### Multi-Endpoint Emotion Detection Service Mode
+
+For high-throughput emotion detection across multiple GPU servers:
+
+```bash
+VISION_MODE=service
+EMOTION_SERVICE_URLS=http://gpu0:8002,http://gpu1:8002,http://gpu2:8002
+EMOTION_STREAM_TARGET_FPS=30
+EMOTION_STREAM_TARGET_LATENCY_MS=150
+```
+
+This uses the `EmotionStream` async API which:
+- Sends only cropped face images (not full frames) for efficiency
+- Automatically load-balances across endpoints
+- Auto-scales concurrency based on latency/throughput
+
+For combined face + emotion with multi-endpoint services:
+
+```bash
+VISION_MODE=service
+FACE_SERVICE_URLS=http://gpu0:8001,http://gpu1:8001
+EMOTION_SERVICE_URLS=http://gpu0:8002,http://gpu1:8002
+```
 
 #### SyncFlow Service Settings
 

@@ -172,6 +172,26 @@ class AppConfig(BaseSettings):
         alias="FACE_SERVICE_URL",
         description="URL for remote face detection service (service mode)",
     )
+    face_service_urls: str | None = Field(
+        default=None,
+        alias="FACE_SERVICE_URLS",
+        description="Comma-separated URLs for multi-endpoint face detection (e.g., http://gpu0:8001,http://gpu1:8001)",
+    )
+    face_stream_target_fps: float = Field(
+        default=30.0,
+        alias="FACE_STREAM_TARGET_FPS",
+        description="Target FPS for FaceStream auto-scaling",
+    )
+    face_stream_target_latency_ms: int = Field(
+        default=150,
+        alias="FACE_STREAM_TARGET_LATENCY_MS",
+        description="Target latency in ms for FaceStream auto-scaling",
+    )
+    face_stream_max_inflight: int = Field(
+        default=64,
+        alias="FACE_STREAM_MAX_INFLIGHT",
+        description="Maximum concurrent frames in flight",
+    )
 
     # Emotion detection settings
     emotion_model: str = Field(
@@ -213,6 +233,26 @@ class AppConfig(BaseSettings):
         default=None,
         alias="EMOTION_SERVICE_URL",
         description="URL for remote emotion detection service (service mode)",
+    )
+    emotion_service_urls: str | None = Field(
+        default=None,
+        alias="EMOTION_SERVICE_URLS",
+        description="Comma-separated URLs for multi-endpoint emotion detection (e.g., http://gpu0:8002,http://gpu1:8002)",
+    )
+    emotion_stream_target_fps: float = Field(
+        default=30.0,
+        alias="EMOTION_STREAM_TARGET_FPS",
+        description="Target FPS for EmotionStream auto-scaling",
+    )
+    emotion_stream_target_latency_ms: int = Field(
+        default=150,
+        alias="EMOTION_STREAM_TARGET_LATENCY_MS",
+        description="Target latency in ms for EmotionStream auto-scaling",
+    )
+    emotion_stream_max_inflight: int = Field(
+        default=64,
+        alias="EMOTION_STREAM_MAX_INFLIGHT",
+        description="Maximum concurrent frames in flight for emotion detection",
     )
 
     # ==========================================================================
@@ -288,6 +328,22 @@ class AppConfig(BaseSettings):
         if self.emotion_devices:
             return [d.strip() for d in self.emotion_devices.split(",") if d.strip()]
         return [self.emotion_device]
+
+    def get_face_service_urls(self) -> list[str]:
+        """Parse FACE_SERVICE_URLS or fall back to single FACE_SERVICE_URL."""
+        if self.face_service_urls:
+            return [u.strip() for u in self.face_service_urls.split(",") if u.strip()]
+        if self.face_service_url:
+            return [self.face_service_url]
+        return []
+
+    def get_emotion_service_urls(self) -> list[str]:
+        """Parse EMOTION_SERVICE_URLS or fall back to single EMOTION_SERVICE_URL."""
+        if self.emotion_service_urls:
+            return [u.strip() for u in self.emotion_service_urls.split(",") if u.strip()]
+        if self.emotion_service_url:
+            return [self.emotion_service_url]
+        return []
 
     def get_syncflow_config(self) -> SyncFlowConfig | None:
         """Build SyncFlowConfig if all required fields are present."""

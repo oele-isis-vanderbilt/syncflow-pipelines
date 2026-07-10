@@ -100,6 +100,9 @@ class VisionAgent:
             self.config.vision_mode,
         )
 
+        # Start async services (FaceStream, etc.)
+        await self._model_pool.start_async_services()
+
         # Register event handlers for dynamic participant monitoring
         self._room.on("participant_connected", self._on_participant_connected)
         self._room.on("participant_disconnected", self._on_participant_disconnected)
@@ -135,7 +138,10 @@ class VisionAgent:
                 pass
         self._active_tasks.clear()
 
-        # Clean up model pool
+        # Stop async services (FaceStream, etc.)
+        await self._model_pool.stop_async_services()
+
+        # Clean up model pool (sync resources)
         self._model_pool.cleanup()
 
         # Disconnect from room if connected

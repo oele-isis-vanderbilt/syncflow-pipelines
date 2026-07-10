@@ -20,8 +20,8 @@ stt = [
     "livekit-agents[nvidia]~=1.5",
 ]
 vision = [
-    "online-face-detection[trt]>=0.2",
-    "online-emotion-detection[trt,torch]>=0.2",
+    "online-face-detection[trt,torch,client]>=0.2",
+    "online-emotion-detection[trt,torch,client]>=0.2",
 ]
 all = [
     "syncflow-pipelines[stt,vision]",

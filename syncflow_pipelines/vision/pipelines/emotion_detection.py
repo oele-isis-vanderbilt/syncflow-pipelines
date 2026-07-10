@@ -49,7 +49,13 @@ class EmotionDetectionPipeline(VisionPipeline):
         try:
             # First, detect faces
             face_detector = self.model_pool.get_face_detector()
-            face_result = face_detector(ctx.frame)
+
+            # Handle async FaceStreamManager (multi-endpoint service mode)
+            if hasattr(face_detector, "detect"):
+                face_result = await face_detector.detect(ctx.frame, ctx.frame_index)
+            else:
+                # Sync FaceClient or embedded detector
+                face_result = face_detector(ctx.frame)
 
             if len(face_result.boxes) == 0:
                 logger.debug(
@@ -62,25 +68,45 @@ class EmotionDetectionPipeline(VisionPipeline):
             # Get emotion recognizer
             emotion_recognizer = self.model_pool.get_emotion_recognizer()
 
-            # Run emotion detection on face boxes
-            emotion_result = emotion_recognizer.predict_on_boxes(
-                ctx.frame, face_result.boxes
-            )
+            # Handle async EmotionStreamManager (multi-endpoint service mode)
+            if hasattr(emotion_recognizer, "detect_boxes"):
+                emotion_result = await emotion_recognizer.detect_boxes(
+                    ctx.frame, face_result.boxes, ctx.frame_index
+                )
+            else:
+                # Sync EmotionClient or embedded recognizer
+                emotion_result = emotion_recognizer.predict_on_boxes(
+                    ctx.frame, face_result.boxes
+                )
 
             # Build emotion info list
             emotions: list[EmotionInfo] = []
             for emo in emotion_result.emotions:
-                # Build probability dict
+                # Build probability dict (handle different result structures)
                 probs = {}
-                if hasattr(emotion_result, "classes") and emotion_result.classes:
+                if hasattr(emo, "probs") and hasattr(emotion_result, "classes") and emotion_result.classes:
+                    # Embedded recognizer returns probs array + classes list
                     for cls, prob in zip(emotion_result.classes, emo.probs):
                         probs[cls] = float(prob)
+                elif hasattr(emo, "score"):
+                    # Service mode returns score (top prediction only)
+                    probs = {emo.label: float(emo.score)}
+
+                # Get confidence score
+                if hasattr(emo, "score"):
+                    # Service returns "score" field
+                    confidence = float(emo.score)
+                elif hasattr(emo, "probs") and hasattr(emo, "label_index"):
+                    # Embedded returns probs array
+                    confidence = float(emo.probs[emo.label_index])
+                else:
+                    confidence = 0.0
 
                 emotions.append(
                     EmotionInfo(
                         label=emo.label,
-                        label_index=emo.label_index,
-                        confidence=float(emo.probs[emo.label_index]),
+                        label_index=getattr(emo, "label_index", 0),
+                        confidence=confidence,
                         probabilities=probs,
                         valence=getattr(emo, "valence", None),
                         arousal=getattr(emo, "arousal", None),

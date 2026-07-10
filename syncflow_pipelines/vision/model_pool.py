@@ -9,6 +9,8 @@ from typing import TYPE_CHECKING, Any
 from ..config import AppConfig
 
 if TYPE_CHECKING:
+    from .emotion_stream_manager import EmotionStreamManager
+    from .face_stream_manager import FaceStreamManager
     from .vision_model_pool import VisionModelPool
 
 logger = logging.getLogger(__name__)
@@ -39,6 +41,8 @@ class ModelPool:
     _emotion_client: Any = field(default=None, init=False)
     _face_detector_pool: VisionModelPool | None = field(default=None, init=False)
     _emotion_recognizer_pool: VisionModelPool | None = field(default=None, init=False)
+    _face_stream_manager: FaceStreamManager | None = field(default=None, init=False)
+    _emotion_stream_manager: EmotionStreamManager | None = field(default=None, init=False)
 
     def _check_vision_deps(self) -> None:
         """Check if vision dependencies are installed."""
@@ -57,7 +61,7 @@ class ModelPool:
         Returns embedded FaceDetector or FaceClient depending on config.vision_mode.
         When pool_size > 1, uses round-robin selection from multiple instances.
         """
-        if self.config.vision_mode == "service" and self.config.face_service_url:
+        if self.config.vision_mode == "service" and self.config.get_face_service_urls():
             return self._get_face_client()
 
         # Use pool for load balancing when pool_size > 1
@@ -109,10 +113,20 @@ class ModelPool:
         return self._face_detector_pool.get()
 
     def _get_face_client(self):
-        """Get or create remote face detection client."""
-        if self._face_client is None:
-            self._check_vision_deps()
+        """Get or create remote face detection client/stream.
 
+        Uses FaceStreamManager for multi-endpoint load balancing when
+        FACE_SERVICE_URLS has multiple URLs. Falls back to simple FaceClient
+        for single endpoint.
+        """
+        # Use FaceStream for multi-endpoint load balancing
+        face_urls = self.config.get_face_service_urls()
+        if len(face_urls) > 1:
+            return self._get_face_stream_manager()
+
+        # Fall back to simple FaceClient for single endpoint
+        if self._face_client is None:
+            # Import only the client module (no CUDA/model loading)
             from online_face.client import FaceClient
 
             logger.info(
@@ -131,13 +145,26 @@ class ModelPool:
 
         return self._face_client
 
+    def _get_face_stream_manager(self) -> "FaceStreamManager":
+        """Get FaceStreamManager for async multi-endpoint detection."""
+        if self._face_stream_manager is None:
+            from .face_stream_manager import FaceStreamManager
+
+            logger.info(
+                "Initializing FaceStreamManager: urls=%s",
+                self.config.get_face_service_urls(),
+            )
+            self._face_stream_manager = FaceStreamManager(config=self.config)
+
+        return self._face_stream_manager
+
     def get_emotion_recognizer(self):
         """Get or create emotion recognizer instance.
 
         Returns embedded EmotionRecognizer or EmotionClient depending on config.vision_mode.
         When pool_size > 1, uses round-robin selection from multiple instances.
         """
-        if self.config.vision_mode == "service" and self.config.emotion_service_url:
+        if self.config.vision_mode == "service" and self.config.get_emotion_service_urls():
             return self._get_emotion_client()
 
         # Use pool for load balancing when pool_size > 1
@@ -188,10 +215,20 @@ class ModelPool:
         return self._emotion_recognizer_pool.get()
 
     def _get_emotion_client(self):
-        """Get or create remote emotion detection client."""
-        if self._emotion_client is None:
-            self._check_vision_deps()
+        """Get or create remote emotion detection client/stream.
 
+        Uses EmotionStreamManager for multi-endpoint load balancing when
+        EMOTION_SERVICE_URLS has multiple URLs. Falls back to simple EmotionClient
+        for single endpoint.
+        """
+        # Use EmotionStream for multi-endpoint load balancing
+        emotion_urls = self.config.get_emotion_service_urls()
+        if len(emotion_urls) > 1:
+            return self._get_emotion_stream_manager()
+
+        # Fall back to simple EmotionClient for single endpoint
+        if self._emotion_client is None:
+            # Import only the client module (no CUDA/model loading)
             from online_emotion.client import EmotionClient
 
             logger.info(
@@ -210,8 +247,44 @@ class ModelPool:
 
         return self._emotion_client
 
+    def _get_emotion_stream_manager(self) -> "EmotionStreamManager":
+        """Get EmotionStreamManager for async multi-endpoint detection."""
+        if self._emotion_stream_manager is None:
+            from .emotion_stream_manager import EmotionStreamManager
+
+            logger.info(
+                "Initializing EmotionStreamManager: urls=%s",
+                self.config.get_emotion_service_urls(),
+            )
+            self._emotion_stream_manager = EmotionStreamManager(config=self.config)
+
+        return self._emotion_stream_manager
+
+    async def start_async_services(self) -> None:
+        """Start async services like FaceStream and EmotionStream.
+
+        Should be called during agent startup before processing frames.
+        """
+        if self._face_stream_manager is not None:
+            await self._face_stream_manager.start()
+        if self._emotion_stream_manager is not None:
+            await self._emotion_stream_manager.start()
+
+    async def stop_async_services(self) -> None:
+        """Stop async services.
+
+        Should be called during agent shutdown.
+        """
+        if self._face_stream_manager is not None:
+            await self._face_stream_manager.stop()
+        if self._emotion_stream_manager is not None:
+            await self._emotion_stream_manager.stop()
+
     def cleanup(self) -> None:
-        """Release model resources."""
+        """Release model resources (sync cleanup only).
+
+        For async services like FaceStream, call stop_async_services() instead.
+        """
         logger.info("Cleaning up ModelPool resources")
 
         # Clean up pools if they exist
@@ -228,6 +301,8 @@ class ModelPool:
         self._emotion_recognizer = None
         self._face_client = None
         self._emotion_client = None
+        # Note: _face_stream_manager and _emotion_stream_manager cleanup
+        # is handled by stop_async_services()
 
     @property
     def is_service_mode(self) -> bool:

@@ -167,9 +167,10 @@ def main() -> None:
         "retinaface",
         weights=args.face_weights,
         device=args.device,
-        runtime=args.runtime,
+        runtime="trt",
         conf=args.conf,
         nms=0.4,
+        postprocess="graph"
     )
 
     # Initialize emotion recognizer (optional)
@@ -217,6 +218,9 @@ def main() -> None:
     # FPS counter
     fps_counter = FPSCounter()
     frame_count = 0
+    aggregate_fps = 0.0
+
+    start_time = time.perf_counter()
 
     try:
         while True:
@@ -273,45 +277,52 @@ def main() -> None:
 
             # Draw FPS counter
             fps = fps_counter.get_fps()
+            aggregate_fps += fps
             fps_text = f"FPS: {fps:.1f}"
-            draw_text_with_background(
-                frame,
-                fps_text,
-                (10, 30),
-                font_scale=0.7,
-                color=(0, 255, 0),
-                bg_color=(0, 0, 0),
-            )
+            # draw_text_with_background(
+            #     frame,
+            #     fps_text,
+            #     (10, 30),
+            #     font_scale=0.7,
+            #     color=(0, 255, 0),
+            #     bg_color=(0, 0, 0),
+            # )
 
-            # Draw face count
-            face_count_text = f"Faces: {len(face_result.boxes)}"
-            draw_text_with_background(
-                frame,
-                face_count_text,
-                (10, 60),
-                font_scale=0.6,
-                color=(255, 255, 255),
-                bg_color=(0, 0, 0),
-            )
+            # # Draw face count
+            # face_count_text = f"Faces: {len(face_result.boxes)}"
+            # draw_text_with_background(
+            #     frame,
+            #     face_count_text,
+            #     (10, 60),
+            #     font_scale=0.6,
+            #     color=(255, 255, 255),
+            #     bg_color=(0, 0, 0),
+            # )
 
             # Show frame
-            cv2.imshow("Emotion Detection Test", frame)
+            # cv2.imshow("Emotion Detection Test", frame)
 
             # Handle keyboard input
-            key = cv2.waitKey(1) & 0xFF
-            if key == ord("q"):
-                print("Quit requested.")
-                break
-            elif key == ord("s"):
-                # Save frame
-                filename = save_dir / f"frame_{frame_count:06d}.jpg"
-                cv2.imwrite(str(filename), frame)
-                print(f"Saved: {filename}")
-
+            # key = cv2.waitKey(1) & 0xFF
+            # if key == ord("q"):
+            #     print("Quit requested.")
+            #     break
+            # elif key == ord("s"):
+            #     # Save frame
+            #     filename = save_dir / f"frame_{frame_count:06d}.jpg"
+            #     cv2.imwrite(str(filename), frame)
+            #     print(f"Saved: {filename}")
+            if frame_count % 30 == 0:
+                print(f"Frame {frame_count}: Detected {len(face_result.boxes)} faces, aggregate_fps: {aggregate_fps/30:.1f}")
+                aggregate_fps = 0.0
     except KeyboardInterrupt:
         print("\nInterrupted.")
 
     finally:
+        end_time = time.perf_counter()
+        elapsed_time = end_time - start_time
+        average_fps = frame_count / elapsed_time if elapsed_time > 0 else 0
+        print(f"\nProcessed {frame_count} frames in {elapsed_time:.2f} seconds. Average FPS: {average_fps:.2f}")
         cap.release()
         cv2.destroyAllWindows()
 
