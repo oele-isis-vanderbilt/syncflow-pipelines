@@ -13,6 +13,8 @@ dependencies = [
     "aiohttp>=3.9",
     "syncflow",
     "numpy>=1.24",
+    "online-face-detection==0.3.2",
+    "online-emotion-detection==0.3.2",
 ]
 
 [project.optional-dependencies]
