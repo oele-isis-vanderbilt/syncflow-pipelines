@@ -13,12 +13,12 @@ COPY pyproject.toml uv.lock README.md ./
 # Install git so that uv can fetch the syncflow source from GitHub
 RUN apt-get update && apt-get install -y git
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --frozen --no-dev --no-install-project --extra all
+    uv sync --frozen --no-dev --no-install-project --extra aws,stt
 
 # Then the project itself
 COPY . ./
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --frozen --no-dev --no-editable --extra all
+    uv sync --frozen --no-dev --no-editable --extra aws,stt
 
 # ---- runtime stage ----
 FROM python:3.12-slim
