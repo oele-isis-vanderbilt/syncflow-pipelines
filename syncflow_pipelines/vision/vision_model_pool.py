@@ -110,7 +110,9 @@ class VisionModelPool:
             nms=self.config.face_detector_nms,
         )
 
-        logger.info("FaceDetector[%d] initialized successfully on %s", instance_id, device)
+        logger.info(
+            "FaceDetector[%d] initialized successfully on %s", instance_id, device
+        )
         return detector
 
     def _create_emotion_recognizer(self, device: str, instance_id: int) -> Any:
@@ -134,7 +136,9 @@ class VisionModelPool:
             batch_max=self.config.emotion_batch_max,
         )
 
-        logger.info("EmotionRecognizer[%d] initialized successfully on %s", instance_id, device)
+        logger.info(
+            "EmotionRecognizer[%d] initialized successfully on %s", instance_id, device
+        )
         return recognizer
 
     def _initialize_models(self) -> None:

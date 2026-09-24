@@ -10,7 +10,7 @@ published to the agent-artifacts LiveKit topic. Supports:
 
 from datetime import datetime, timezone
 from enum import Enum
-from typing import Literal
+from typing import Literal, Optional
 
 from pydantic import BaseModel, Field
 
@@ -33,13 +33,19 @@ class WordInfo(BaseModel):
     """Per-word timing and confidence information (for transcripts)."""
 
     word: str = Field(description="The transcribed word")
-    start_time: float = Field(description="Start time in seconds from audio segment start")
+    start_time: float = Field(
+        description="Start time in seconds from audio segment start"
+    )
     end_time: float = Field(description="End time in seconds from audio segment start")
     confidence: float | None = Field(
         default=None,
         ge=0.0,
         le=1.0,
         description="Word-level confidence score (optional)",
+    )
+    speaker_label: str | None = Field(
+        default=None,
+        description="Speaker label (if speaker diarization is enabled)",
     )
 
 
@@ -105,6 +111,10 @@ class BaseArtifact(BaseModel):
     standardization across different artifact types.
     """
 
+    session_id: Optional[str] = Field(
+        description="SyncFlow session ID for the artifact", default=None
+    )
+
     topic: str = Field(
         default="agent-artifacts",
         description="LiveKit topic for publishing",
@@ -143,15 +153,19 @@ class TranscriptArtifact(BaseArtifact):
 
     Contains the transcribed text along with timing information,
     confidence scores, and optional word-level details.
+
+    Supports multiple STT providers:
+    - nvidia-riva: NVIDIA Riva STT
+    - aws-transcribe: AWS Transcribe (with speaker diarization support)
     """
 
     kind: Literal[ArtifactKind.TRANSCRIPT] = Field(
         default=ArtifactKind.TRANSCRIPT,
         description="Artifact type identifier",
     )
-    provider: Literal["nvidia-riva"] = Field(
+    provider: str = Field(
         default="nvidia-riva",
-        description="STT provider",
+        description="STT provider (nvidia-riva, aws-transcribe)",
     )
 
     # Audio timing (relative to stream start)
@@ -195,6 +209,20 @@ class TranscriptArtifact(BaseArtifact):
     language_code: str = Field(
         description="BCP-47 language code (e.g., 'en-US')",
     )
+    detected_language: str | None = Field(
+        default=None,
+        description="Auto-detected language code (when using language detection)",
+    )
+
+    # Speaker identification (diarization) - AWS Transcribe feature
+    speaker_label: str | None = Field(
+        default=None,
+        description="Speaker identifier (e.g., 'spk_0', 'spk_1') when diarization is enabled",
+    )
+    channel: int | None = Field(
+        default=None,
+        description="Audio channel number (when channel identification is enabled)",
+    )
 
     # Optional word-level details
     words: list[WordInfo] | None = Field(
@@ -219,6 +247,11 @@ class TranscriptArtifact(BaseArtifact):
         track_timestamp_end: int | None = None,
         track_timestamp_start_utc: datetime | None = None,
         track_timestamp_end_utc: datetime | None = None,
+        provider: str = "nvidia-riva",
+        detected_language: str | None = None,
+        speaker_label: str | None = None,
+        channel: int | None = None,
+        session_id: str | None = None,
     ) -> "TranscriptArtifact":
         """Factory method to create a transcript artifact."""
         return cls(
@@ -236,6 +269,11 @@ class TranscriptArtifact(BaseArtifact):
             track_timestamp_end=track_timestamp_end,
             track_timestamp_start_utc=track_timestamp_start_utc,
             track_timestamp_end_utc=track_timestamp_end_utc,
+            provider=provider,
+            detected_language=detected_language,
+            speaker_label=speaker_label,
+            channel=channel,
+            session_id=session_id,
         )
 
 
@@ -284,6 +322,7 @@ class FaceDetectionArtifact(BaseArtifact):
         room_name: str | None = None,
         frame_timestamp_utc: datetime | None = None,
         provider: str = "retinaface",
+        session_id: str | None = None,
     ) -> "FaceDetectionArtifact":
         """Factory method to create a face detection artifact."""
         return cls(
@@ -295,6 +334,7 @@ class FaceDetectionArtifact(BaseArtifact):
             faces=faces,
             face_count=len(faces),
             provider=provider,
+            session_id=session_id,
         )
 
 
@@ -327,8 +367,14 @@ class EmotionArtifact(BaseArtifact):
     # Available emotion classes
     emotion_classes: list[str] = Field(
         default_factory=lambda: [
-            "Anger", "Contempt", "Disgust", "Fear",
-            "Happiness", "Neutral", "Sadness", "Surprise"
+            "Anger",
+            "Contempt",
+            "Disgust",
+            "Fear",
+            "Happiness",
+            "Neutral",
+            "Sadness",
+            "Surprise",
         ],
         description="List of emotion class names",
     )
@@ -344,6 +390,7 @@ class EmotionArtifact(BaseArtifact):
         frame_timestamp_utc: datetime | None = None,
         provider: str = "hsemotion",
         emotion_classes: list[str] | None = None,
+        session_id: str | None = None,
     ) -> "EmotionArtifact":
         """Factory method to create an emotion artifact."""
         return cls(
@@ -354,10 +401,18 @@ class EmotionArtifact(BaseArtifact):
             frame_index=frame_index,
             emotions=emotions,
             provider=provider,
-            emotion_classes=emotion_classes or [
-                "Anger", "Contempt", "Disgust", "Fear",
-                "Happiness", "Neutral", "Sadness", "Surprise"
+            emotion_classes=emotion_classes
+            or [
+                "Anger",
+                "Contempt",
+                "Disgust",
+                "Fear",
+                "Happiness",
+                "Neutral",
+                "Sadness",
+                "Surprise",
             ],
+            session_id=session_id,
         )
 
 
@@ -398,8 +453,14 @@ class FaceEmotionArtifact(BaseArtifact):
     # Available emotion classes
     emotion_classes: list[str] = Field(
         default_factory=lambda: [
-            "Anger", "Contempt", "Disgust", "Fear",
-            "Happiness", "Neutral", "Sadness", "Surprise"
+            "Anger",
+            "Contempt",
+            "Disgust",
+            "Fear",
+            "Happiness",
+            "Neutral",
+            "Sadness",
+            "Surprise",
         ],
         description="List of emotion class names",
     )
@@ -415,6 +476,7 @@ class FaceEmotionArtifact(BaseArtifact):
         frame_timestamp_utc: datetime | None = None,
         provider: str = "retinaface+hsemotion",
         emotion_classes: list[str] | None = None,
+        session_id: str | None = None,
     ) -> "FaceEmotionArtifact":
         """Factory method to create a face+emotion artifact."""
         return cls(
@@ -426,8 +488,16 @@ class FaceEmotionArtifact(BaseArtifact):
             detections=detections,
             face_count=len(detections),
             provider=provider,
-            emotion_classes=emotion_classes or [
-                "Anger", "Contempt", "Disgust", "Fear",
-                "Happiness", "Neutral", "Sadness", "Surprise"
+            emotion_classes=emotion_classes
+            or [
+                "Anger",
+                "Contempt",
+                "Disgust",
+                "Fear",
+                "Happiness",
+                "Neutral",
+                "Sadness",
+                "Surprise",
             ],
+            session_id=session_id,
         )

@@ -19,14 +19,18 @@ dependencies = [
 
 [project.optional-dependencies]
 stt = [
-    "livekit-agents[nvidia]~=1.5",
+    "livekit-agents[nvidia]~=1.8",
+]
+aws = [
+    "livekit-plugins-aws~=1.8",
+    "aws-sdk-transcribe-streaming",
 ]
 vision = [
     "online-face-detection[trt,torch,client]>=0.2",
     "online-emotion-detection[trt,torch,client]>=0.2",
 ]
 all = [
-    "syncflow-pipelines[stt,vision]",
+    "syncflow-pipelines[stt,vision,aws]",
 ]
 
 [project.scripts]
@@ -39,3 +43,8 @@ build-backend = "hatchling.build"
 
 [tool.uv.sources]
 syncflow = { git = "https://github.com/oele-isis-vanderbilt/syncflow-python-client.git" }
+
+[dependency-groups]
+dev = [
+    "ruff>=0.16.8",
+]

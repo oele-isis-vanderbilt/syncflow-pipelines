@@ -28,7 +28,7 @@ class VisionAgent:
     Artifacts are published to the 'agent-artifacts' topic as JSON.
     """
 
-    def __init__(self, config: AppConfig):
+    def __init__(self, config: AppConfig, session_id: str | None = None):
         self.config = config
         self.target_participants = config.get_participant_set()
         self._active_tasks: dict[str, asyncio.Task[None]] = {}
@@ -36,6 +36,7 @@ class VisionAgent:
         self._room: rtc.Room | None = None
         self._frame_counters: dict[str, int] = {}
         self._frame_samplers: dict[str, FrameSampler] = {}
+        self._session_id = session_id
 
     async def entrypoint(self, ctx) -> None:
         """Main entrypoint called by LiveKit worker for each job (worker mode)."""
@@ -274,6 +275,7 @@ class VisionAgent:
                     participant_id=participant.identity,
                     track_id=track.sid,
                     room_name=self._room.name if self._room else "",
+                    session_id=self._session_id,
                 )
 
                 # Process frame through pipeline
@@ -292,9 +294,7 @@ class VisionAgent:
             logger.info("Vision processing cancelled for %s", participant.identity)
             raise
         except Exception:
-            logger.exception(
-                "Error in vision processing for %s", participant.identity
-            )
+            logger.exception("Error in vision processing for %s", participant.identity)
         finally:
             pipeline.cleanup()
             # Log sampling stats

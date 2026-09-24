@@ -29,13 +29,13 @@ import numpy as np
 
 # Emotion colors (BGR format for OpenCV)
 EMOTION_COLORS = {
-    "Anger": (0, 0, 255),       # Red
+    "Anger": (0, 0, 255),  # Red
     "Contempt": (128, 0, 128),  # Purple
-    "Disgust": (0, 128, 0),     # Green
-    "Fear": (255, 0, 255),      # Magenta
-    "Happiness": (0, 255, 255), # Yellow
-    "Neutral": (128, 128, 128), # Gray
-    "Sadness": (255, 0, 0),     # Blue
+    "Disgust": (0, 128, 0),  # Green
+    "Fear": (255, 0, 255),  # Magenta
+    "Happiness": (0, 255, 255),  # Yellow
+    "Neutral": (128, 128, 128),  # Gray
+    "Sadness": (255, 0, 0),  # Blue
     "Surprise": (0, 165, 255),  # Orange
 }
 
@@ -70,7 +70,12 @@ def parse_args() -> argparse.Namespace:
         "--emotion-weights",
         type=str,
         default="enet_b0_8_best_vgaf",
-        choices=["enet_b0_8_best_vgaf", "enet_b0_8_best_afew", "enet_b2_8", "enet_b0_8_va_mtl"],
+        choices=[
+            "enet_b0_8_best_vgaf",
+            "enet_b0_8_best_afew",
+            "enet_b2_8",
+            "enet_b0_8_va_mtl",
+        ],
         help="Emotion recognizer weights",
     )
     parser.add_argument(
@@ -131,7 +136,9 @@ def draw_text_with_background(
 ) -> None:
     """Draw text with a background rectangle for better visibility."""
     font = cv2.FONT_HERSHEY_SIMPLEX
-    (text_width, text_height), baseline = cv2.getTextSize(text, font, font_scale, thickness)
+    (text_width, text_height), baseline = cv2.getTextSize(
+        text, font, font_scale, thickness
+    )
 
     x, y = position
     padding = 4
@@ -170,7 +177,7 @@ def main() -> None:
         runtime="trt",
         conf=args.conf,
         nms=0.4,
-        postprocess="graph"
+        postprocess="graph",
     )
 
     # Initialize emotion recognizer (optional)
@@ -178,7 +185,10 @@ def main() -> None:
     if not args.no_emotion:
         try:
             from online_emotion import EmotionRecognizer
-            print(f"  Emotion recognizer: hsemotion ({args.emotion_weights}) on {args.device}")
+
+            print(
+                f"  Emotion recognizer: hsemotion ({args.emotion_weights}) on {args.device}"
+            )
             emotion_recognizer = EmotionRecognizer(
                 "hsemotion",
                 weights=args.emotion_weights,
@@ -240,11 +250,15 @@ def main() -> None:
             # Run emotion recognition if enabled and faces detected
             emotions = []
             if emotion_recognizer is not None and len(face_result.boxes) > 0:
-                emotion_result = emotion_recognizer.predict_on_boxes(frame, face_result.boxes)
+                emotion_result = emotion_recognizer.predict_on_boxes(
+                    frame, face_result.boxes
+                )
                 emotions = emotion_result.emotions
 
             # Draw annotations
-            for i, (box, score) in enumerate(zip(face_result.boxes, face_result.scores)):
+            for i, (box, score) in enumerate(
+                zip(face_result.boxes, face_result.scores)
+            ):
                 x1, y1, x2, y2 = map(int, box)
 
                 # Get emotion info if available
@@ -313,7 +327,9 @@ def main() -> None:
             #     cv2.imwrite(str(filename), frame)
             #     print(f"Saved: {filename}")
             if frame_count % 30 == 0:
-                print(f"Frame {frame_count}: Detected {len(face_result.boxes)} faces, aggregate_fps: {aggregate_fps/30:.1f}")
+                print(
+                    f"Frame {frame_count}: Detected {len(face_result.boxes)} faces, aggregate_fps: {aggregate_fps / 30:.1f}"
+                )
                 aggregate_fps = 0.0
     except KeyboardInterrupt:
         print("\nInterrupted.")
@@ -322,7 +338,9 @@ def main() -> None:
         end_time = time.perf_counter()
         elapsed_time = end_time - start_time
         average_fps = frame_count / elapsed_time if elapsed_time > 0 else 0
-        print(f"\nProcessed {frame_count} frames in {elapsed_time:.2f} seconds. Average FPS: {average_fps:.2f}")
+        print(
+            f"\nProcessed {frame_count} frames in {elapsed_time:.2f} seconds. Average FPS: {average_fps:.2f}"
+        )
         cap.release()
         cv2.destroyAllWindows()
 

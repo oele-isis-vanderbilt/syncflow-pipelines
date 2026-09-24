@@ -36,6 +36,7 @@ class SyncFlowAgentRunner:
         token: str,
         livekit_url: str,
         room_name: str,
+        session_id: str | None = None,
     ) -> None:
         """Run the transcription agent using a pre-generated token.
 
@@ -46,8 +47,9 @@ class SyncFlowAgentRunner:
             token: LiveKit JWT token from SyncFlow API
             livekit_url: LiveKit server URL from SyncFlow API
             room_name: Name of the room being joined (for logging)
+            session_id: Optional SyncFlow session ID for artifact tracking
         """
-        agent = TranscriptionAgent(self.config)
+        agent = TranscriptionAgent(self.config, session_id=session_id)
 
         logger.info(
             "Connecting to room '%s' via SyncFlow token (server: %s)",
