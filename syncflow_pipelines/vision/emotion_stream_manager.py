@@ -35,7 +35,9 @@ class EmotionStreamManager:
     config: AppConfig
     _stream: Any = field(default=None, init=False)
     _results_task: asyncio.Task | None = field(default=None, init=False)
-    _pending_results: dict[int, asyncio.Future] = field(default_factory=dict, init=False)
+    _pending_results: dict[int, asyncio.Future] = field(
+        default_factory=dict, init=False
+    )
     _lock: asyncio.Lock = field(default_factory=asyncio.Lock, init=False)
     _started: bool = field(default=False, init=False)
 
@@ -102,9 +104,7 @@ class EmotionStreamManager:
         except Exception:
             logger.exception("Error in EmotionStream result collector")
 
-    async def detect_crops(
-        self, crops: list[np.ndarray], frame_id: int
-    ) -> Any:
+    async def detect_crops(self, crops: list[np.ndarray], frame_id: int) -> Any:
         """Submit face crops and wait for emotion results.
 
         Args:
@@ -158,9 +158,7 @@ class EmotionStreamManager:
 
         return await self.detect_crops(crops, frame_id)
 
-    def _extract_crops(
-        self, frame: np.ndarray, boxes: np.ndarray
-    ) -> list[np.ndarray]:
+    def _extract_crops(self, frame: np.ndarray, boxes: np.ndarray) -> list[np.ndarray]:
         """Extract face crops from frame using bounding boxes.
 
         Args:
@@ -189,6 +187,7 @@ class EmotionStreamManager:
 
     def _create_empty_result(self) -> Any:
         """Create an empty emotion result for when there are no crops."""
+
         # Return a minimal object that has an empty emotions list
         # This matches the expected interface
         class EmptyResult:

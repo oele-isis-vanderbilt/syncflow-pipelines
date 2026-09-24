@@ -84,7 +84,11 @@ class EmotionDetectionPipeline(VisionPipeline):
             for emo in emotion_result.emotions:
                 # Build probability dict (handle different result structures)
                 probs = {}
-                if hasattr(emo, "probs") and hasattr(emotion_result, "classes") and emotion_result.classes:
+                if (
+                    hasattr(emo, "probs")
+                    and hasattr(emotion_result, "classes")
+                    and emotion_result.classes
+                ):
                     # Embedded recognizer returns probs array + classes list
                     for cls, prob in zip(emotion_result.classes, emo.probs):
                         probs[cls] = float(prob)
@@ -137,6 +141,7 @@ class EmotionDetectionPipeline(VisionPipeline):
                 emotions=emotions,
                 provider=self.provider,
                 emotion_classes=emotion_classes,
+                session_id=ctx.session_id,
             )
 
         except Exception:

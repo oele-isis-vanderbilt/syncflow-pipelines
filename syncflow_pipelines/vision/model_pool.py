@@ -42,7 +42,9 @@ class ModelPool:
     _face_detector_pool: VisionModelPool | None = field(default=None, init=False)
     _emotion_recognizer_pool: VisionModelPool | None = field(default=None, init=False)
     _face_stream_manager: FaceStreamManager | None = field(default=None, init=False)
-    _emotion_stream_manager: EmotionStreamManager | None = field(default=None, init=False)
+    _emotion_stream_manager: EmotionStreamManager | None = field(
+        default=None, init=False
+    )
 
     def _check_vision_deps(self) -> None:
         """Check if vision dependencies are installed."""
@@ -164,7 +166,10 @@ class ModelPool:
         Returns embedded EmotionRecognizer or EmotionClient depending on config.vision_mode.
         When pool_size > 1, uses round-robin selection from multiple instances.
         """
-        if self.config.vision_mode == "service" and self.config.get_emotion_service_urls():
+        if (
+            self.config.vision_mode == "service"
+            and self.config.get_emotion_service_urls()
+        ):
             return self._get_emotion_client()
 
         # Use pool for load balancing when pool_size > 1

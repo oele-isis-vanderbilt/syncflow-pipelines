@@ -11,6 +11,7 @@ import sys
 from enum import Enum
 from pathlib import Path
 from typing import Optional
+import os
 
 import typer
 from pydantic import ValidationError
@@ -48,6 +49,15 @@ def _load_and_validate_config(env_file: str) -> AppConfig | None:
 
     try:
         config = load_config(env_file)
+        if config.aws_access_key_id and config.aws_secret_access_key:
+            # Set Environment variables for AWS credentials
+            console.print(
+                "[yellow]Warning:[/yellow] AWS credentials detected in config. "
+                "Setting AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, and AWS_SESSION_TOKEN environment variables"
+            )
+            os.environ["AWS_ACCESS_KEY_ID"] = config.aws_access_key_id
+            os.environ["AWS_SECRET_ACCESS_KEY"] = config.aws_secret_access_key
+            os.environ["AWS_SESSION_TOKEN"] = config.aws_session_token
         return config
     except ValidationError as e:
         console.print("[red]Configuration validation failed:[/red]")
@@ -88,18 +98,31 @@ def _setup_logging(log_level: str) -> None:
     )
 
 
-def _validate_stt_deps() -> bool:
-    """Check if STT dependencies are installed."""
-    try:
-        from livekit.plugins import nvidia  # noqa: F401
+def _validate_stt_deps(provider: str = "riva") -> bool:
+    """Check if STT dependencies are installed for the specified provider."""
+    if provider.lower() == "aws":
+        try:
+            from livekit.plugins import aws  # noqa: F401
 
-        return True
-    except ImportError:
-        console.print(
-            "[red]Error:[/red] STT dependencies not installed.\n"
-            "Run: pip install syncflow-pipelines[stt]"
-        )
-        return False
+            return True
+        except ImportError:
+            console.print(
+                "[red]Error:[/red] AWS Transcribe dependencies not installed.\n"
+                "Run: pip install syncflow-pipelines[aws]"
+            )
+            return False
+    else:
+        # Default to Riva
+        try:
+            from livekit.plugins import nvidia  # noqa: F401
+
+            return True
+        except ImportError:
+            console.print(
+                "[red]Error:[/red] NVIDIA Riva dependencies not installed.\n"
+                "Run: pip install syncflow-pipelines[stt]"
+            )
+            return False
 
 
 def _validate_vision_deps() -> bool:
@@ -197,7 +220,12 @@ def listen(
         overrides["vision_fps"] = vision_fps
 
     # Set vision pipeline type for vision pipelines
-    if pipeline in (PipelineType.VISION, PipelineType.FACE, PipelineType.EMOTION, PipelineType.FACE_EMOTION):
+    if pipeline in (
+        PipelineType.VISION,
+        PipelineType.FACE,
+        PipelineType.EMOTION,
+        PipelineType.FACE_EMOTION,
+    ):
         overrides["vision_pipeline"] = _get_vision_pipeline_type(pipeline)
 
     if overrides:
@@ -205,7 +233,7 @@ def listen(
 
     # Validate pipeline-specific dependencies
     if pipeline == PipelineType.STT:
-        if not _validate_stt_deps():
+        if not _validate_stt_deps(config.stt_provider):
             raise typer.Exit(1)
     else:
         if not _validate_vision_deps():
@@ -240,12 +268,28 @@ def listen(
     console.print(f"  Device Group: {syncflow_config.device_group}")
 
     if pipeline == PipelineType.STT:
-        servers = config.get_riva_server_list()
-        if len(servers) > 1:
-            console.print(f"  Riva Servers: {', '.join(servers)} (round-robin)")
+        console.print(f"  STT Provider: {config.stt_provider}")
+        if config.stt_provider.lower() == "aws":
+            regions = config.get_aws_regions()
+            if len(regions) > 1:
+                console.print(f"  AWS Regions: {', '.join(regions)} (round-robin)")
+            else:
+                console.print(f"  AWS Region: {regions[0]}")
+            console.print(f"  Language: {config.aws_transcribe_language}")
+            if config.aws_transcribe_show_speaker_label:
+                console.print("  Speaker Diarization: Enabled")
+            if config.aws_transcribe_identify_language:
+                console.print("  Language Detection: Single (start of session)")
+            elif config.aws_transcribe_identify_multiple_languages:
+                console.print("  Language Detection: Multi (mid-stream)")
+
         else:
-            console.print(f"  Riva Server: {servers[0]}")
-        console.print(f"  Language: {config.riva_language_code}")
+            servers = config.get_riva_server_list()
+            if len(servers) > 1:
+                console.print(f"  Riva Servers: {', '.join(servers)} (round-robin)")
+            else:
+                console.print(f"  Riva Server: {servers[0]}")
+            console.print(f"  Language: {config.riva_language_code}")
     else:
         console.print(f"  Vision Pipeline: {config.vision_pipeline}")
         console.print(f"  Vision FPS: {config.vision_fps}")
@@ -272,8 +316,12 @@ def _run_syncflow_mode(
 
         agent_runner = SyncFlowAgentRunner(config)
 
-        async def agent_factory(token: str, livekit_url: str, room_name: str) -> None:
-            await agent_runner.run_with_token(token, livekit_url, room_name)
+        async def agent_factory(
+            token: str, livekit_url: str, room_name: str, session_id: str
+        ) -> None:
+            await agent_runner.run_with_token(
+                token, livekit_url, room_name, session_id=session_id
+            )
 
         pipeline_type = "stt"
     else:
@@ -281,8 +329,12 @@ def _run_syncflow_mode(
 
         agent_runner = SyncFlowVisionAgentRunner(config)
 
-        async def agent_factory(token: str, livekit_url: str, room_name: str) -> None:
-            await agent_runner.run_with_token(token, livekit_url, room_name)
+        async def agent_factory(
+            token: str, livekit_url: str, room_name: str, session_id: str
+        ) -> None:
+            await agent_runner.run_with_token(
+                token, livekit_url, room_name, session_id=session_id
+            )
 
         pipeline_type = "vision"
 
@@ -368,7 +420,12 @@ def start(
 
     # Apply CLI overrides
     vision_pipeline_type = None
-    if pipeline in (PipelineType.VISION, PipelineType.FACE, PipelineType.EMOTION, PipelineType.FACE_EMOTION):
+    if pipeline in (
+        PipelineType.VISION,
+        PipelineType.FACE,
+        PipelineType.EMOTION,
+        PipelineType.FACE_EMOTION,
+    ):
         vision_pipeline_type = _get_vision_pipeline_type(pipeline)
 
     config = _apply_overrides(
@@ -381,7 +438,7 @@ def start(
 
     # Validate pipeline-specific dependencies
     if pipeline == PipelineType.STT:
-        if not _validate_stt_deps():
+        if not _validate_stt_deps(config.stt_provider):
             raise typer.Exit(1)
     else:
         if not _validate_vision_deps():
@@ -401,17 +458,34 @@ def start(
     is_explicit_mode = bool(room_name)
 
     console.print("[green]Configuration loaded successfully[/green]")
-    console.print(f"  Mode: {'Explicit (direct room join)' if is_explicit_mode else 'Worker (job dispatch)'}")
+    console.print(
+        f"  Mode: {'Explicit (direct room join)' if is_explicit_mode else 'Worker (job dispatch)'}"
+    )
     console.print(f"  Pipeline: {pipeline.value}")
     console.print(f"  LiveKit URL: {config.livekit_url}")
 
     if pipeline == PipelineType.STT:
-        servers = config.get_riva_server_list()
-        if len(servers) > 1:
-            console.print(f"  Riva Servers: {', '.join(servers)} (round-robin)")
+        console.print(f"  STT Provider: {config.stt_provider}")
+        if config.stt_provider.lower() == "aws":
+            regions = config.get_aws_regions()
+            if len(regions) > 1:
+                console.print(f"  AWS Regions: {', '.join(regions)} (round-robin)")
+            else:
+                console.print(f"  AWS Region: {regions[0]}")
+            console.print(f"  Language: {config.aws_transcribe_language}")
+            if config.aws_transcribe_show_speaker_label:
+                console.print("  Speaker Diarization: Enabled")
+            if config.aws_transcribe_identify_language:
+                console.print("  Language Detection: Single (start of session)")
+            elif config.aws_transcribe_identify_multiple_languages:
+                console.print("  Language Detection: Multi (mid-stream)")
         else:
-            console.print(f"  Riva Server: {servers[0]}")
-        console.print(f"  Language: {config.riva_language_code}")
+            servers = config.get_riva_server_list()
+            if len(servers) > 1:
+                console.print(f"  Riva Servers: {', '.join(servers)} (round-robin)")
+            else:
+                console.print(f"  Riva Server: {servers[0]}")
+            console.print(f"  Language: {config.riva_language_code}")
     else:
         console.print(f"  Vision Pipeline: {config.vision_pipeline}")
         console.print(f"  Vision FPS: {config.vision_fps}")
@@ -453,7 +527,9 @@ def start(
         )
 
 
-def _run_explicit_mode(config: AppConfig, room_name: str, pipeline: PipelineType) -> None:
+def _run_explicit_mode(
+    config: AppConfig, room_name: str, pipeline: PipelineType
+) -> None:
     """Run the agent in explicit mode (direct room join)."""
     if pipeline == PipelineType.STT:
         from .stt.agent import TranscriptionAgent
@@ -749,7 +825,9 @@ def validate(
     table.add_row("LiveKit URL", config.livekit_url)
     table.add_row(
         "LiveKit API Key",
-        f"{config.livekit_api_key[:8]}..." if len(config.livekit_api_key) > 8 else "***",
+        f"{config.livekit_api_key[:8]}..."
+        if len(config.livekit_api_key) > 8
+        else "***",
     )
     table.add_row("LiveKit API Secret", "***")
 
@@ -777,17 +855,36 @@ def validate(
         stt_table.add_column("Setting", style="cyan")
         stt_table.add_column("Value", style="green")
 
-        servers = config.get_riva_server_list()
-        if len(servers) > 1:
-            stt_table.add_row("Riva Servers", f"{', '.join(servers)} (round-robin)")
+        stt_table.add_row("STT Provider", config.stt_provider)
+
+        if config.stt_provider.lower() == "aws":
+            regions = config.get_aws_regions()
+            if len(regions) > 1:
+                stt_table.add_row("AWS Regions", f"{', '.join(regions)} (round-robin)")
+            else:
+                stt_table.add_row("AWS Region", regions[0])
+            stt_table.add_row("Language Code", config.aws_transcribe_language)
+            stt_table.add_row(
+                "Speaker Diarization", str(config.aws_transcribe_show_speaker_label)
+            )
+            if config.aws_transcribe_identify_language:
+                stt_table.add_row("Language Detection", "Single (start of session)")
+            elif config.aws_transcribe_identify_multiple_languages:
+                stt_table.add_row("Language Detection", "Multi (mid-stream)")
+            else:
+                stt_table.add_row("Language Detection", "Disabled")
         else:
-            stt_table.add_row("Riva Server", servers[0])
-        stt_table.add_row("Riva SSL", str(config.riva_use_ssl))
-        stt_table.add_row("Language Code", config.riva_language_code)
+            servers = config.get_riva_server_list()
+            if len(servers) > 1:
+                stt_table.add_row("Riva Servers", f"{', '.join(servers)} (round-robin)")
+            else:
+                stt_table.add_row("Riva Server", servers[0])
+            stt_table.add_row("Riva SSL", str(config.riva_use_ssl))
+            stt_table.add_row("Language Code", config.riva_language_code)
 
         console.print(stt_table)
 
-        if _validate_stt_deps():
+        if _validate_stt_deps(config.stt_provider):
             console.print("[green]  STT dependencies: OK[/green]")
         console.print()
 
@@ -805,8 +902,13 @@ def validate(
         vision_table.add_row("Pipeline Type", config.vision_pipeline)
         vision_table.add_row("Target FPS", str(config.vision_fps))
         vision_table.add_row("Mode", config.vision_mode)
-        vision_table.add_row("Face Model", f"{config.face_detector_model} ({config.face_detector_weights})")
-        vision_table.add_row("Emotion Model", f"{config.emotion_model} ({config.emotion_weights})")
+        vision_table.add_row(
+            "Face Model",
+            f"{config.face_detector_model} ({config.face_detector_weights})",
+        )
+        vision_table.add_row(
+            "Emotion Model", f"{config.emotion_model} ({config.emotion_weights})"
+        )
         vision_table.add_row("Face Device", config.face_detector_device)
         vision_table.add_row("Emotion Device", config.emotion_device)
 

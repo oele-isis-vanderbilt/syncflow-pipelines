@@ -82,6 +82,17 @@ class AppConfig(BaseSettings):
     # STT (Speech-to-Text) Settings
     # ==========================================================================
 
+    # Provider selection
+    stt_provider: str = Field(
+        default="riva",
+        alias="STT_PROVIDER",
+        description="STT provider: riva | aws",
+    )
+
+    # --------------------------------------------------------------------------
+    # NVIDIA Riva Settings (when stt_provider="riva")
+    # --------------------------------------------------------------------------
+
     riva_server: str = Field(default="localhost:50051", alias="RIVA_SERVER")
     riva_servers: str | None = Field(
         default=None,
@@ -104,6 +115,146 @@ class AppConfig(BaseSettings):
         default=3,
         alias="RIVA_MAX_RETRIES",
         description="Maximum servers to try before failing",
+    )
+
+    # --------------------------------------------------------------------------
+    # AWS Credentials Settings (for AWS Transcribe)
+    # --------------------------------------------------------------------------
+
+    aws_access_key_id: str | None = Field(
+        default=None,
+        alias="AWS_ACCESS_KEY_ID",
+        description="AWS access key ID (if not set, uses IAM role or environment credentials)",
+    )
+
+    aws_secret_access_key: str | None = Field(
+        default=None,
+        alias="AWS_SECRET_ACCESS_KEY",
+        description="AWS secret access key (if not set, uses IAM role or environment credentials)",
+    )
+
+    aws_session_token: str | None = Field(
+        default=None,
+        alias="AWS_SESSION_TOKEN",
+        description="AWS session token (if using temporary credentials)",
+    )
+
+    # --------------------------------------------------------------------------
+    # AWS Transcribe Settings (when stt_provider="aws")
+    # --------------------------------------------------------------------------
+
+    # Regional configuration
+    aws_region: str = Field(
+        default="us-east-1",
+        alias="AWS_DEFAULT_REGION",
+        description="Default AWS region for Transcribe",
+    )
+    aws_regions: str | None = Field(
+        default=None,
+        alias="AWS_REGIONS",
+        description="Comma-separated AWS regions for round-robin failover",
+    )
+
+    # Language settings
+    aws_transcribe_language: str = Field(
+        default="en-US",
+        alias="AWS_TRANSCRIBE_LANGUAGE",
+        description="Language code for AWS Transcribe (e.g., en-US, es-US)",
+    )
+    aws_transcribe_identify_language: bool = Field(
+        default=False,
+        alias="AWS_TRANSCRIBE_IDENTIFY_LANGUAGE",
+        description="Auto-detect language at session start",
+    )
+    aws_transcribe_identify_multiple_languages: bool = Field(
+        default=False,
+        alias="AWS_TRANSCRIBE_IDENTIFY_MULTIPLE_LANGUAGES",
+        description="Detect language switches mid-stream",
+    )
+    aws_transcribe_language_options: str | None = Field(
+        default=None,
+        alias="AWS_TRANSCRIBE_LANGUAGE_OPTIONS",
+        description="Comma-separated candidate languages for detection (2-12 codes)",
+    )
+    aws_transcribe_preferred_language: str | None = Field(
+        default=None,
+        alias="AWS_TRANSCRIBE_PREFERRED_LANGUAGE",
+        description="Priority language for detection bias",
+    )
+
+    # Speaker identification (diarization)
+    aws_transcribe_show_speaker_label: bool = Field(
+        default=False,
+        alias="AWS_TRANSCRIBE_SHOW_SPEAKER_LABEL",
+        description="Enable speaker diarization (identifies who said what)",
+    )
+    aws_transcribe_enable_channel_identification: bool = Field(
+        default=False,
+        alias="AWS_TRANSCRIBE_ENABLE_CHANNEL_IDENTIFICATION",
+        description="Enable multi-channel speaker detection (stereo audio)",
+    )
+    aws_transcribe_number_of_channels: int | None = Field(
+        default=None,
+        alias="AWS_TRANSCRIBE_NUMBER_OF_CHANNELS",
+        description="Number of audio channels (required if channel identification enabled)",
+    )
+
+    # Vocabulary customization
+    aws_transcribe_vocabulary_name: str | None = Field(
+        default=None,
+        alias="AWS_TRANSCRIBE_VOCABULARY_NAME",
+        description="Custom vocabulary name for improved accuracy",
+    )
+    aws_transcribe_vocabulary_names: str | None = Field(
+        default=None,
+        alias="AWS_TRANSCRIBE_VOCABULARY_NAMES",
+        description="Per-language vocabularies mapping",
+    )
+    aws_transcribe_vocab_filter_name: str | None = Field(
+        default=None,
+        alias="AWS_TRANSCRIBE_VOCAB_FILTER_NAME",
+        description="Vocabulary filter name for word filtering",
+    )
+    aws_transcribe_vocabulary_filter_names: str | None = Field(
+        default=None,
+        alias="AWS_TRANSCRIBE_VOCABULARY_FILTER_NAMES",
+        description="Per-language vocabulary filters mapping",
+    )
+    aws_transcribe_vocab_filter_method: str = Field(
+        default="mask",
+        alias="AWS_TRANSCRIBE_VOCAB_FILTER_METHOD",
+        description="Filter method: mask | remove | tag",
+    )
+
+    # Custom language model
+    aws_transcribe_language_model_name: str | None = Field(
+        default=None,
+        alias="AWS_TRANSCRIBE_LANGUAGE_MODEL_NAME",
+        description="Custom language model for domain-specific accuracy",
+    )
+
+    # Partial results stabilization
+    aws_transcribe_enable_partial_results_stabilization: bool = Field(
+        default=False,
+        alias="AWS_TRANSCRIBE_ENABLE_PARTIAL_RESULTS_STABILIZATION",
+        description="Stabilize interim transcription results",
+    )
+    aws_transcribe_partial_results_stability: str | None = Field(
+        default=None,
+        alias="AWS_TRANSCRIBE_PARTIAL_RESULTS_STABILITY",
+        description="Stability level: low | medium | high",
+    )
+
+    # Pool/failover settings
+    aws_health_check_interval: int = Field(
+        default=30,
+        alias="AWS_HEALTH_CHECK_INTERVAL",
+        description="Seconds before retrying an unhealthy region",
+    )
+    aws_max_retries: int = Field(
+        default=3,
+        alias="AWS_MAX_RETRIES",
+        description="Maximum regions to try before failing",
     )
 
     # ==========================================================================
@@ -317,10 +468,28 @@ class AppConfig(BaseSettings):
             return [s.strip() for s in self.riva_servers.split(",") if s.strip()]
         return [self.riva_server]
 
+    def get_aws_regions(self) -> list[str]:
+        """Parse AWS_REGIONS or fall back to single AWS_DEFAULT_REGION."""
+        if self.aws_regions:
+            return [r.strip() for r in self.aws_regions.split(",") if r.strip()]
+        return [self.aws_region]
+
+    def get_aws_language_options(self) -> list[str] | None:
+        """Parse AWS_TRANSCRIBE_LANGUAGE_OPTIONS into list."""
+        if self.aws_transcribe_language_options:
+            return [
+                lang.strip()
+                for lang in self.aws_transcribe_language_options.split(",")
+                if lang.strip()
+            ]
+        return None
+
     def get_face_detector_devices(self) -> list[str]:
         """Parse FACE_DETECTOR_DEVICES or fall back to single FACE_DETECTOR_DEVICE."""
         if self.face_detector_devices:
-            return [d.strip() for d in self.face_detector_devices.split(",") if d.strip()]
+            return [
+                d.strip() for d in self.face_detector_devices.split(",") if d.strip()
+            ]
         return [self.face_detector_device]
 
     def get_emotion_devices(self) -> list[str]:
@@ -340,20 +509,24 @@ class AppConfig(BaseSettings):
     def get_emotion_service_urls(self) -> list[str]:
         """Parse EMOTION_SERVICE_URLS or fall back to single EMOTION_SERVICE_URL."""
         if self.emotion_service_urls:
-            return [u.strip() for u in self.emotion_service_urls.split(",") if u.strip()]
+            return [
+                u.strip() for u in self.emotion_service_urls.split(",") if u.strip()
+            ]
         if self.emotion_service_url:
             return [self.emotion_service_url]
         return []
 
     def get_syncflow_config(self) -> SyncFlowConfig | None:
         """Build SyncFlowConfig if all required fields are present."""
-        if all([
-            self.syncflow_server_url,
-            self.syncflow_project_id,
-            self.syncflow_api_key,
-            self.syncflow_api_secret,
-            self.rabbitmq_url,
-        ]):
+        if all(
+            [
+                self.syncflow_server_url,
+                self.syncflow_project_id,
+                self.syncflow_api_key,
+                self.syncflow_api_secret,
+                self.rabbitmq_url,
+            ]
+        ):
             return SyncFlowConfig(
                 server_url=self.syncflow_server_url,
                 project_id=self.syncflow_project_id,

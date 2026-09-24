@@ -1,4 +1,4 @@
-"""LiveKit agent for transcribing participants using NVIDIA Riva STT."""
+"""LiveKit agent for transcribing participants using configurable STT providers."""
 
 import asyncio
 import logging
@@ -12,7 +12,7 @@ from livekit.agents import JobContext, stt
 
 from ..config import AppConfig
 from ..core.artifacts import TranscriptArtifact, WordInfo
-from .riva_pool import RivaServerPool
+from .base import STTProvider
 
 
 @dataclass
@@ -57,24 +57,34 @@ logger = logging.getLogger(__name__)
 
 
 class TranscriptionAgent:
-    """Agent that transcribes specific participants using NVIDIA Riva STT.
+    """Agent that transcribes specific participants using configurable STT providers.
 
     This agent connects to a LiveKit room and monitors for participants
     matching the configured filter list. When a matching participant's
-    audio track is subscribed, it streams the audio to NVIDIA Riva for
-    real-time transcription.
+    audio track is subscribed, it streams the audio to the configured STT
+    provider for real-time transcription.
+
+    Supported providers:
+    - nvidia-riva: NVIDIA Riva STT
+    - aws-transcribe: AWS Transcribe (with speaker diarization support)
 
     Transcripts are published to the 'agent-artifacts' topic as JSON.
     """
 
-    def __init__(self, config: AppConfig):
+    def __init__(
+        self,
+        config: AppConfig,
+        provider: STTProvider | None = None,
+        session_id: str | None = None,
+    ):
         self.config = config
         self.target_participants = config.get_participant_set()
         self._active_transcriptions: dict[str, asyncio.Task[None]] = {}
-        self._server_pool: RivaServerPool | None = None
+        self._provider: STTProvider | None = provider
         self._room: rtc.Room | None = None
         self._stream_start_times: dict[str, float] = {}
         self._frame_timestamps: dict[str, AudioFrameTimestamp] = {}
+        self._session_id = session_id
 
     async def entrypoint(self, ctx: JobContext) -> None:
         """Main entrypoint called by LiveKit worker for each job (worker mode)."""
@@ -132,15 +142,16 @@ class TranscriptionAgent:
         if self._room is None:
             raise RuntimeError("Room not initialized")
 
-        # Initialize RIVA server pool with round-robin and failover
-        servers = self.config.get_riva_server_list()
-        self._server_pool = RivaServerPool(
-            servers=servers,
-            use_ssl=self.config.riva_use_ssl,
-            language_code=self.config.riva_language_code,
-            model=self.config.riva_model if self.config.riva_model else None,
-            health_check_interval=self.config.riva_health_check_interval,
-            max_retries=self.config.riva_max_retries,
+        # Initialize STT provider if not injected
+        if self._provider is None:
+            from .factory import STTProviderFactory
+
+            self._provider = STTProviderFactory.create(self.config)
+
+        logger.info(
+            "Using STT provider: %s (%d healthy endpoint(s))",
+            self._provider.name,
+            self._provider.get_healthy_endpoint_count(),
         )
 
         # Register event handlers for dynamic participant monitoring
@@ -263,8 +274,8 @@ class TranscriptionAgent:
         track: rtc.Track,
         publication: rtc.TrackPublication,
     ) -> None:
-        """Transcribe audio from a track using NVIDIA Riva STT."""
-        if self._server_pool is None or self._room is None:
+        """Transcribe audio from a track using the configured STT provider."""
+        if self._provider is None or self._room is None:
             return
 
         logger.info("Starting transcription stream for %s", participant.identity)
@@ -272,28 +283,29 @@ class TranscriptionAgent:
         try:
             # Create audio stream from the track
             audio_stream = rtc.AudioStream(track)
+            logger.debug("Created audio stream for %s", participant.identity)
 
-            # Create STT stream via server pool (round-robin with failover)
-            stt_stream, server = await self._server_pool.create_stream()
+            # Create STT stream via provider (round-robin with failover)
+            logger.debug("Creating STT stream via %s provider...", self._provider.name)
+            stt_stream, endpoint = await self._provider.create_stream()
             logger.info(
-                "Transcription for %s using RIVA server: %s",
+                "Transcription for %s using %s endpoint: %s",
                 participant.identity,
-                server,
+                self._provider.name,
+                endpoint,
             )
 
             # Process audio frames and transcription results concurrently
             await asyncio.gather(
                 self._feed_audio(audio_stream, stt_stream, participant.identity),
-                self._process_transcriptions(stt_stream, participant, track, server),
+                self._process_transcriptions(stt_stream, participant, track, endpoint),
             )
 
         except asyncio.CancelledError:
             logger.info("Transcription cancelled for %s", participant.identity)
             raise
         except Exception:
-            logger.exception(
-                "Error in transcription for %s", participant.identity
-            )
+            logger.exception("Error in transcription for %s", participant.identity)
 
     async def _feed_audio(
         self,
@@ -303,8 +315,23 @@ class TranscriptionAgent:
     ) -> None:
         """Feed audio frames from LiveKit to STT stream."""
         frame_tracker = self._frame_timestamps.get(participant_identity)
+        frame_count = 0
         try:
             async for frame_event in audio_stream:
+                frame_count += 1
+                if frame_count == 1:
+                    logger.info(
+                        "Receiving audio from %s (sample_rate=%d, channels=%d)",
+                        participant_identity,
+                        frame_event.frame.sample_rate,
+                        frame_event.frame.num_channels,
+                    )
+                elif frame_count % 500 == 0:  # Log every ~10 seconds at 48kHz
+                    logger.debug(
+                        "Fed %d audio frames from %s",
+                        frame_count,
+                        participant_identity,
+                    )
                 # Track frame timestamps for synchronization
                 if frame_tracker is not None:
                     frame_tracker.update(frame_event.frame)
@@ -313,23 +340,37 @@ class TranscriptionAgent:
             pass
         finally:
             await stt_stream.aclose()
-            logger.debug("Audio feed closed for %s", participant_identity)
+            logger.info(
+                "Audio feed closed for %s (total frames: %d)",
+                participant_identity,
+                frame_count,
+            )
 
     async def _process_transcriptions(
         self,
         stt_stream: stt.SpeechStream,
         participant: rtc.RemoteParticipant,
         track: rtc.Track,
-        server: str,
+        endpoint: str,
     ) -> None:
         """Process transcription results and publish to agent-artifacts topic."""
         if self._room is None:
             return
 
         stream_start = self._stream_start_times.get(participant.identity, time.time())
+        event_count = 0
+
+        logger.info("Waiting for transcription events from %s...", participant.identity)
 
         try:
             async for event in stt_stream:
+                event_count += 1
+                if event_count == 1:
+                    logger.info(
+                        "Received first STT event for %s (type: %s)",
+                        participant.identity,
+                        event.type,
+                    )
                 if event.type == stt.SpeechEventType.FINAL_TRANSCRIPT:
                     await self._handle_transcript(
                         event,
@@ -337,7 +378,7 @@ class TranscriptionAgent:
                         track,
                         stream_start,
                         is_final=True,
-                        server=server,
+                        endpoint=endpoint,
                     )
                 elif event.type == stt.SpeechEventType.INTERIM_TRANSCRIPT:
                     await self._handle_transcript(
@@ -346,14 +387,20 @@ class TranscriptionAgent:
                         track,
                         stream_start,
                         is_final=False,
-                        server=server,
+                        endpoint=endpoint,
                     )
 
         except asyncio.CancelledError:
-            pass
+            logger.info(
+                "Transcription processing cancelled for %s (received %d events)",
+                participant.identity,
+                event_count,
+            )
         except Exception:
             logger.exception(
-                "Error processing transcriptions for %s", participant.identity
+                "Error processing transcriptions for %s (received %d events)",
+                participant.identity,
+                event_count,
             )
 
     async def _handle_transcript(
@@ -363,10 +410,10 @@ class TranscriptionAgent:
         track: rtc.Track,
         stream_start: float,
         is_final: bool,
-        server: str,
+        endpoint: str,
     ) -> None:
         """Handle a transcription event and publish artifact."""
-        if self._room is None:
+        if self._room is None or self._provider is None:
             return
 
         # Skip empty transcripts
@@ -406,9 +453,7 @@ class TranscriptionAgent:
             track_timestamp_start_utc = frame_tracker.audio_time_to_utc(
                 audio_start_time
             )
-            track_timestamp_end_utc = frame_tracker.audio_time_to_utc(
-                audio_end_time
-            )
+            track_timestamp_end_utc = frame_tracker.audio_time_to_utc(audio_end_time)
 
         # Extract word-level info if available
         # LiveKit uses TimedString which extends str - the word IS the string value
@@ -418,7 +463,9 @@ class TranscriptionAgent:
             for w in best_alternative.words:
                 # Get confidence if available, handling NOT_GIVEN sentinel
                 word_confidence = getattr(w, "confidence", None)
-                if word_confidence is not None and not isinstance(word_confidence, (int, float)):
+                if word_confidence is not None and not isinstance(
+                    word_confidence, (int, float)
+                ):
                     word_confidence = None  # Handle NOT_GIVEN or other sentinel values
 
                 # Get timing, handling NOT_GIVEN sentinel
@@ -438,37 +485,70 @@ class TranscriptionAgent:
                     )
                 )
 
+        # Get language code based on provider
+        language_code = self._get_language_code()
+
+        # Extract speaker label if available (AWS Transcribe diarization)
+        speaker_label: str | None = None
+        channel: int | None = None
+        detected_language: str | None = None
+
+        # Check for speaker label in the event (AWS Transcribe feature)
+        if hasattr(best_alternative, "speaker_id") and best_alternative.speaker_id:
+            speaker_label = str(best_alternative.speaker_id)
+
+        # Check for detected language (language auto-detection feature)
+        if hasattr(event, "language") and event.language:
+            detected_language = str(event.language)
+
         # Create transcript artifact
         artifact = TranscriptArtifact.create(
             participant_id=participant.identity,
             track_id=track.sid,
             room_name=self._room.name,
             transcript=transcript_text,
-            confidence=best_alternative.confidence if hasattr(best_alternative, "confidence") and is_final else 0.0,
+            confidence=best_alternative.confidence
+            if hasattr(best_alternative, "confidence") and is_final
+            else 0.0,
             is_final=is_final,
             audio_start_time=audio_start_time,
             audio_end_time=audio_end_time,
-            language_code=self.config.riva_language_code,
+            language_code=language_code,
             words=words,
             track_timestamp_start=track_timestamp_start,
             track_timestamp_end=track_timestamp_end,
             track_timestamp_start_utc=track_timestamp_start_utc,
             track_timestamp_end_utc=track_timestamp_end_utc,
+            provider=self._provider.provider_string,
+            detected_language=detected_language,
+            speaker_label=speaker_label,
+            channel=channel,
+            session_id=self._session_id,
         )
 
         # Publish to agent-artifacts topic
         await self._publish_artifact(artifact)
 
+        # Build log message with optional speaker label
+        speaker_info = f", speaker: {speaker_label}" if speaker_label else ""
         log_level = logging.INFO if is_final else logging.DEBUG
         logger.log(
             log_level,
-            "[%s] %s: %s (confidence: %.2f, server: %s)",
+            "[%s] %s: %s (confidence: %.2f, endpoint: %s%s)",
             "FINAL" if is_final else "INTERIM",
             participant.identity,
             transcript_text,
             artifact.confidence,
-            server,
+            endpoint,
+            speaker_info,
         )
+
+    def _get_language_code(self) -> str:
+        """Get the language code based on the configured provider."""
+        if self.config.stt_provider.lower() == "aws":
+            return self.config.aws_transcribe_language
+        else:
+            return self.config.riva_language_code
 
     async def _publish_artifact(self, artifact: TranscriptArtifact) -> None:
         """Publish transcript artifact to LiveKit topic."""

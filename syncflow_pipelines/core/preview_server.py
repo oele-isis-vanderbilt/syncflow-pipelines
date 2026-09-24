@@ -126,11 +126,13 @@ class PreviewServer:
             )
 
             return web.Response(
-                text=json.dumps({
-                    "token": token_response.token,
-                    "livekit_url": token_response.livekit_server_url,
-                    "room_name": self._room_name,
-                }),
+                text=json.dumps(
+                    {
+                        "token": token_response.token,
+                        "livekit_url": token_response.livekit_server_url,
+                        "room_name": self._room_name,
+                    }
+                ),
                 content_type="application/json",
             )
 

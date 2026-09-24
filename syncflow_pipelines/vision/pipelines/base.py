@@ -23,6 +23,7 @@ class FrameContext:
     participant_id: str  # LiveKit participant identity
     track_id: str  # Video track ID
     room_name: str  # LiveKit room name
+    session_id: str | None = None  # SyncFlow session ID
 
 
 class VisionPipeline(ABC):

@@ -59,7 +59,7 @@ class SyncFlowService:
         self,
         syncflow_config: SyncFlowConfig,
         app_config: AppConfig,
-        agent_factory: Callable[[str, str, str], Awaitable[None]],
+        agent_factory: Callable[[str, str, str, str], Awaitable[None]],
         pipeline_type: str = "stt",
     ):
         """Initialize the SyncFlow service.
@@ -68,7 +68,7 @@ class SyncFlowService:
             syncflow_config: SyncFlow API and RabbitMQ configuration
             app_config: Application configuration for agent creation
             agent_factory: Async function to create and run an agent.
-                          Called with (token, livekit_url, room_name).
+                          Called with (token, livekit_url, room_name, session_id).
             pipeline_type: Type of pipeline ("stt" or "vision") for queue naming
         """
         self.syncflow_config = syncflow_config
@@ -251,9 +251,7 @@ class SyncFlowService:
     async def _handle_session_start(self, session: SessionMessage) -> None:
         """Handle new session start - generate token and spawn agent."""
         if session.session_id in self._active_sessions:
-            logger.warning(
-                "Session already active, ignoring: %s", session.session_id
-            )
+            logger.warning("Session already active, ignoring: %s", session.session_id)
             return
 
         logger.info(
@@ -287,9 +285,7 @@ class SyncFlowService:
             )
             self._active_sessions[session.session_id] = task
 
-            logger.info(
-                "Agent started for session: %s", session.session_id
-            )
+            logger.info("Agent started for session: %s", session.session_id)
 
         except Exception:
             logger.exception(
@@ -305,7 +301,7 @@ class SyncFlowService:
     ) -> None:
         """Run agent with error handling and cleanup."""
         try:
-            await self.agent_factory(token, livekit_url, room_name)
+            await self.agent_factory(token, livekit_url, room_name, session_id)
         except asyncio.CancelledError:
             logger.info("Agent cancelled for session: %s", session_id)
         except Exception:
@@ -317,9 +313,7 @@ class SyncFlowService:
     async def _handle_session_stop(self, session: SessionMessage) -> None:
         """Handle session stop - cancel agent task."""
         if session.session_id not in self._active_sessions:
-            logger.debug(
-                "Session not active, ignoring stop: %s", session.session_id
-            )
+            logger.debug("Session not active, ignoring stop: %s", session.session_id)
             return
 
         logger.info("Stopping agent for session: %s", session.session_id)

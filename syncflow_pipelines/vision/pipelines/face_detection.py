@@ -88,6 +88,7 @@ class FaceDetectionPipeline(VisionPipeline):
                 frame_index=ctx.frame_index,
                 faces=faces,
                 provider=self.provider,
+                session_id=ctx.session_id,
             )
 
         except Exception:

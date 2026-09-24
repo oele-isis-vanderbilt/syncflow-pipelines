@@ -34,7 +34,9 @@ class FaceStreamManager:
     config: AppConfig
     _stream: Any = field(default=None, init=False)
     _results_task: asyncio.Task | None = field(default=None, init=False)
-    _pending_results: dict[int, asyncio.Future] = field(default_factory=dict, init=False)
+    _pending_results: dict[int, asyncio.Future] = field(
+        default_factory=dict, init=False
+    )
     _lock: asyncio.Lock = field(default_factory=asyncio.Lock, init=False)
     _started: bool = field(default=False, init=False)
 

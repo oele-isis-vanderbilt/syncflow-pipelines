@@ -82,7 +82,9 @@ class FaceEmotionPipeline(VisionPipeline):
             # Build combined detections
             detections: list[FaceEmotionInfo] = []
 
-            for i, (box, score) in enumerate(zip(face_result.boxes, face_result.scores)):
+            for i, (box, score) in enumerate(
+                zip(face_result.boxes, face_result.scores)
+            ):
                 # Build face info
                 landmarks = None
                 if face_result.landmarks is not None and i < len(face_result.landmarks):
@@ -101,7 +103,11 @@ class FaceEmotionPipeline(VisionPipeline):
 
                     # Build probability dict (handle different result structures)
                     probs = {}
-                    if hasattr(emo, "probs") and hasattr(emotion_result, "classes") and emotion_result.classes:
+                    if (
+                        hasattr(emo, "probs")
+                        and hasattr(emotion_result, "classes")
+                        and emotion_result.classes
+                    ):
                         # Embedded recognizer returns probs array + classes list
                         for cls, prob in zip(emotion_result.classes, emo.probs):
                             probs[cls] = float(prob)
@@ -162,6 +168,7 @@ class FaceEmotionPipeline(VisionPipeline):
                 detections=detections,
                 provider=self.provider,
                 emotion_classes=emotion_classes,
+                session_id=ctx.session_id,
             )
 
         except Exception:
