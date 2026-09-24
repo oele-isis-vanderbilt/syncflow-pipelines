@@ -7,6 +7,15 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 @dataclass
+class LiveKitJoinConfig:
+    """LiveKit configuration for join command (built from AppConfig)."""
+
+    url: str
+    api_key: str
+    api_secret: str
+
+
+@dataclass
 class SyncFlowConfig:
     """SyncFlow API configuration (built from AppConfig)."""
 
@@ -73,10 +82,22 @@ class AppConfig(BaseSettings):
         description="Room name to join directly (if empty, runs in worker mode)",
     )
 
-    # LiveKit settings
-    livekit_url: str = Field(alias="LIVEKIT_URL")
-    livekit_api_key: str = Field(alias="LIVEKIT_API_KEY")
-    livekit_api_secret: str = Field(alias="LIVEKIT_API_SECRET")
+    # LiveKit settings (required for join command, optional for listen command)
+    livekit_url: str | None = Field(
+        default=None,
+        alias="LIVEKIT_URL",
+        description="LiveKit server WebSocket URL (required for join command)",
+    )
+    livekit_api_key: str | None = Field(
+        default=None,
+        alias="LIVEKIT_API_KEY",
+        description="LiveKit API key (required for join command)",
+    )
+    livekit_api_secret: str | None = Field(
+        default=None,
+        alias="LIVEKIT_API_SECRET",
+        description="LiveKit API secret (required for join command)",
+    )
 
     # ==========================================================================
     # STT (Speech-to-Text) Settings
@@ -515,6 +536,36 @@ class AppConfig(BaseSettings):
         if self.emotion_service_url:
             return [self.emotion_service_url]
         return []
+
+    def get_livekit_config(self) -> LiveKitJoinConfig | None:
+        """Build LiveKitJoinConfig if all required fields are present."""
+        if all([self.livekit_url, self.livekit_api_key, self.livekit_api_secret]):
+            return LiveKitJoinConfig(
+                url=self.livekit_url,
+                api_key=self.livekit_api_key,
+                api_secret=self.livekit_api_secret,
+            )
+        return None
+
+    def require_livekit_config(self) -> LiveKitJoinConfig:
+        """Get LiveKit config or raise an error if not configured.
+
+        Use this for the join command where LiveKit settings are required.
+        """
+        config = self.get_livekit_config()
+        if config is None:
+            missing = []
+            if not self.livekit_url:
+                missing.append("LIVEKIT_URL")
+            if not self.livekit_api_key:
+                missing.append("LIVEKIT_API_KEY")
+            if not self.livekit_api_secret:
+                missing.append("LIVEKIT_API_SECRET")
+            raise ValueError(
+                f"LiveKit configuration required for join command. "
+                f"Missing: {', '.join(missing)}"
+            )
+        return config
 
     def get_syncflow_config(self) -> SyncFlowConfig | None:
         """Build SyncFlowConfig if all required fields are present."""

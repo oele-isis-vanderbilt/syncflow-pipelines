@@ -462,7 +462,8 @@ def start(
         f"  Mode: {'Explicit (direct room join)' if is_explicit_mode else 'Worker (job dispatch)'}"
     )
     console.print(f"  Pipeline: {pipeline.value}")
-    console.print(f"  LiveKit URL: {config.livekit_url}")
+    if config.livekit_url:
+        console.print(f"  LiveKit URL: {config.livekit_url}")
 
     if pipeline == PipelineType.STT:
         console.print(f"  STT Provider: {config.stt_provider}")
@@ -531,6 +532,13 @@ def _run_explicit_mode(
     config: AppConfig, room_name: str, pipeline: PipelineType
 ) -> None:
     """Run the agent in explicit mode (direct room join)."""
+    # Validate LiveKit configuration is present for join command
+    try:
+        config.require_livekit_config()
+    except ValueError as e:
+        console.print(f"[red]Error:[/red] {e}")
+        raise typer.Exit(1) from e
+
     if pipeline == PipelineType.STT:
         from .stt.agent import TranscriptionAgent
 
@@ -822,14 +830,20 @@ def validate(
     table.add_column("Value", style="green")
 
     # LiveKit settings
-    table.add_row("LiveKit URL", config.livekit_url)
+    table.add_row(
+        "LiveKit URL",
+        config.livekit_url if config.livekit_url else "[dim]Not set[/dim]",
+    )
     table.add_row(
         "LiveKit API Key",
         f"{config.livekit_api_key[:8]}..."
-        if len(config.livekit_api_key) > 8
-        else "***",
+        if config.livekit_api_key and len(config.livekit_api_key) > 8
+        else ("***" if config.livekit_api_key else "[dim]Not set[/dim]"),
     )
-    table.add_row("LiveKit API Secret", "***")
+    table.add_row(
+        "LiveKit API Secret",
+        "***" if config.livekit_api_secret else "[dim]Not set[/dim]",
+    )
 
     # Room settings
     room_name = config.room.strip() if config.room else None

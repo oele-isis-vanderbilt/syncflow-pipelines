@@ -110,11 +110,14 @@ class TranscriptionAgent:
             self.target_participants,
         )
 
+        # Get validated LiveKit config (raises if not configured)
+        livekit_config = self.config.require_livekit_config()
+
         # Generate access token for the agent
         token = (
             api.AccessToken(
-                self.config.livekit_api_key,
-                self.config.livekit_api_secret,
+                livekit_config.api_key,
+                livekit_config.api_secret,
             )
             .with_identity(f"stt-agent-{room_name}")
             .with_name("STT Transcription Agent")
@@ -131,7 +134,7 @@ class TranscriptionAgent:
 
         # Create and connect to room
         self._room = rtc.Room()
-        await self._room.connect(self.config.livekit_url, token.to_jwt())
+        await self._room.connect(livekit_config.url, token.to_jwt())
 
         logger.info("Connected to room: %s", room_name)
 
