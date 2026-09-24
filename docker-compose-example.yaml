@@ -1,0 +1,11 @@
+services:
+  syncflow-aws-stt-pipeline:
+    container_name: syncflow-pipeline
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: syncflow-pipelines:latest
+    restart: unless-stopped
+    env_file:
+      - .env
+    entrypoint: ["syncflow-pipeline", "listen", "--pipeline", "stt", "--participants", "user1,user2,user3,user4,user5,user6,user7,user8,user9,user10"]
