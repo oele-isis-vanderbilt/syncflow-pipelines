@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - 'main'
+      - 'participants-map'
 
 jobs:
     build-and-deploy:

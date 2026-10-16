@@ -128,7 +128,14 @@ class BaseArtifact(BaseModel):
     )
 
     # Participant context
-    participant_id: str = Field(description="LiveKit participant identity")
+    participant_id: str = Field(
+        description="Participant name resolved from the participant map, "
+        "or the LiveKit identity when no map is configured",
+    )
+    participant_identity: str | None = Field(
+        default=None,
+        description="Raw LiveKit participant identity",
+    )
     track_id: str | None = Field(
         default=None,
         description="Track ID (audio or video)",
@@ -252,10 +259,12 @@ class TranscriptArtifact(BaseArtifact):
         speaker_label: str | None = None,
         channel: int | None = None,
         session_id: str | None = None,
+        participant_identity: str | None = None,
     ) -> "TranscriptArtifact":
         """Factory method to create a transcript artifact."""
         return cls(
             participant_id=participant_id,
+            participant_identity=participant_identity,
             track_id=track_id,
             room_name=room_name,
             transcript=transcript,
@@ -323,10 +332,12 @@ class FaceDetectionArtifact(BaseArtifact):
         frame_timestamp_utc: datetime | None = None,
         provider: str = "retinaface",
         session_id: str | None = None,
+        participant_identity: str | None = None,
     ) -> "FaceDetectionArtifact":
         """Factory method to create a face detection artifact."""
         return cls(
             participant_id=participant_id,
+            participant_identity=participant_identity,
             track_id=track_id,
             room_name=room_name,
             frame_timestamp_utc=frame_timestamp_utc or datetime.now(timezone.utc),
@@ -391,10 +402,12 @@ class EmotionArtifact(BaseArtifact):
         provider: str = "hsemotion",
         emotion_classes: list[str] | None = None,
         session_id: str | None = None,
+        participant_identity: str | None = None,
     ) -> "EmotionArtifact":
         """Factory method to create an emotion artifact."""
         return cls(
             participant_id=participant_id,
+            participant_identity=participant_identity,
             track_id=track_id,
             room_name=room_name,
             frame_timestamp_utc=frame_timestamp_utc or datetime.now(timezone.utc),
@@ -477,10 +490,12 @@ class FaceEmotionArtifact(BaseArtifact):
         provider: str = "retinaface+hsemotion",
         emotion_classes: list[str] | None = None,
         session_id: str | None = None,
+        participant_identity: str | None = None,
     ) -> "FaceEmotionArtifact":
         """Factory method to create a face+emotion artifact."""
         return cls(
             participant_id=participant_id,
+            participant_identity=participant_identity,
             track_id=track_id,
             room_name=room_name,
             frame_timestamp_utc=frame_timestamp_utc or datetime.now(timezone.utc),

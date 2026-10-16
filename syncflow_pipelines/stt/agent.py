@@ -12,6 +12,7 @@ from livekit.agents import JobContext, stt
 
 from ..config import AppConfig
 from ..core.artifacts import TranscriptArtifact, WordInfo
+from ..core.participants import ParticipantResolver
 from .base import STTProvider
 
 
@@ -76,9 +77,14 @@ class TranscriptionAgent:
         config: AppConfig,
         provider: STTProvider | None = None,
         session_id: str | None = None,
+        participants: ParticipantResolver | None = None,
     ):
         self.config = config
-        self.target_participants = config.get_participant_set()
+        self.target_participants = (
+            participants
+            if participants is not None
+            else config.build_participant_resolver()
+        )
         self._active_transcriptions: dict[str, asyncio.Task[None]] = {}
         self._provider: STTProvider | None = provider
         self._room: rtc.Room | None = None
@@ -168,7 +174,7 @@ class TranscriptionAgent:
             if participant.identity in self.target_participants:
                 logger.info(
                     "Found existing target participant: %s",
-                    participant.identity,
+                    self.target_participants.label(participant.identity),
                 )
                 await self._subscribe_to_audio_tracks(participant)
 
@@ -200,7 +206,10 @@ class TranscriptionAgent:
     def _on_participant_connected(self, participant: rtc.RemoteParticipant) -> None:
         """Handle new participant joining the room."""
         if participant.identity in self.target_participants:
-            logger.info("Target participant connected: %s", participant.identity)
+            logger.info(
+                "Target participant connected: %s",
+                self.target_participants.label(participant.identity),
+            )
             asyncio.create_task(self._subscribe_to_audio_tracks(participant))
 
     def _on_participant_disconnected(self, participant: rtc.RemoteParticipant) -> None:
@@ -506,7 +515,9 @@ class TranscriptionAgent:
 
         # Create transcript artifact
         artifact = TranscriptArtifact.create(
-            participant_id=participant.identity,
+            participant_id=self.target_participants.resolve(participant.identity)
+            or participant.identity,
+            participant_identity=participant.identity,
             track_id=track.sid,
             room_name=self._room.name,
             transcript=transcript_text,
@@ -539,7 +550,7 @@ class TranscriptionAgent:
             log_level,
             "[%s] %s: %s (confidence: %.2f, endpoint: %s%s)",
             "FINAL" if is_final else "INTERIM",
-            participant.identity,
+            self.target_participants.label(participant.identity),
             transcript_text,
             artifact.confidence,
             endpoint,
@@ -568,7 +579,9 @@ class TranscriptionAgent:
             logger.exception("Failed to publish artifact")
 
 
-def create_entrypoint(config: AppConfig) -> Any:
+def create_entrypoint(
+    config: AppConfig, participants: ParticipantResolver | None = None
+) -> Any:
     """Create an entrypoint function for the LiveKit worker."""
-    agent = TranscriptionAgent(config)
+    agent = TranscriptionAgent(config, participants=participants)
     return agent.entrypoint
