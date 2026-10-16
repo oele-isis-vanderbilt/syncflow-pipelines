@@ -48,8 +48,36 @@ cp .env.example .env
 | `LIVEKIT_URL` | Yes | LiveKit server WebSocket URL |
 | `LIVEKIT_API_KEY` | Yes | LiveKit API key |
 | `LIVEKIT_API_SECRET` | Yes | LiveKit API secret |
-| `PARTICIPANTS` | Yes | Comma-separated participant identities to process |
+| `PARTICIPANTS` | Yes* | Comma-separated participant identities to process (exact match) |
+| `PARTICIPANTS_MAP` | Yes* | Participant map: JSON file path or `http(s)` URL. Overrides `PARTICIPANTS` |
 | `LIVEKIT_ROOM` | No | Room name for explicit mode |
+
+\* One of `PARTICIPANTS` or `PARTICIPANTS_MAP` is required.
+
+#### Participant Map
+
+A participant map maps LiveKit identity prefixes to real participant names:
+
+```json
+{
+  "LAPTOP01-": "Alice",
+  "LAPTOP02-": "Bob"
+}
+```
+
+- A participant is processed if its identity starts with one of the keys. When
+  several keys match, the longest one wins.
+- Published artifacts use the mapped name as `participant_id` and keep the raw
+  LiveKit identity in `participant_identity`.
+- When `PARTICIPANTS_MAP` is set, `PARTICIPANTS` is ignored.
+- The map is loaded once at startup. A URL is fetched with a plain `GET`. A
+  missing file, unreachable URL or invalid JSON stops the CLI with an error.
+
+On ECS, the map is stored in SSM (`/syncflow-pipelines/staging/participants-map`).
+The task definition injects it as the `PARTICIPANTS_MAP_JSON` secret (decrypted
+by the execution role), and the container command writes it to
+`/app/participants.json` before starting the CLI (see
+`.aws/transcribe-ecs-task-def.json`).
 
 #### STT Settings
 
@@ -192,6 +220,8 @@ Options:
   -P, --pipeline [stt|vision|face|emotion|face_emotion]
   -e, --env-file TEXT      Path to environment file [default: .env]
   -p, --participants TEXT  Override PARTICIPANTS env var
+  -m, --participants-map TEXT
+                           Override PARTICIPANTS_MAP (file path or URL)
   -d, --device-name TEXT   Override SYNCFLOW_DEVICE_NAME
   -g, --device-group TEXT  Override SYNCFLOW_DEVICE_GROUP
   --vision-fps FLOAT       Target FPS for vision processing
@@ -208,7 +238,8 @@ Options:
   "kind": "transcript",
   "provider": "nvidia-riva",
   "timestamp_utc": "2024-01-15T10:30:00.000000Z",
-  "participant_id": "user123",
+  "participant_id": "Alice",
+  "participant_identity": "LAPTOP01-abc123",
   "track_id": "TR_abc123",
   "room_name": "my-room",
   "transcript": "Hello world",

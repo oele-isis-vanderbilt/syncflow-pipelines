@@ -20,10 +20,11 @@ class FrameContext:
     frame: np.ndarray  # BGR uint8 array (H, W, 3)
     frame_index: int  # Sequential frame number
     timestamp_utc: datetime  # When frame was captured/processed
-    participant_id: str  # LiveKit participant identity
+    participant_id: str  # Resolved participant name (or LiveKit identity)
     track_id: str  # Video track ID
     room_name: str  # LiveKit room name
     session_id: str | None = None  # SyncFlow session ID
+    participant_identity: str | None = None  # Raw LiveKit participant identity
 
 
 class VisionPipeline(ABC):

@@ -134,6 +134,7 @@ class EmotionDetectionPipeline(VisionPipeline):
 
             return EmotionArtifact.create(
                 participant_id=ctx.participant_id,
+                participant_identity=ctx.participant_identity,
                 track_id=ctx.track_id,
                 room_name=ctx.room_name,
                 frame_timestamp_utc=ctx.timestamp_utc,

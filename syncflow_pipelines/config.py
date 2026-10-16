@@ -1,9 +1,16 @@
 """Configuration management using pydantic-settings."""
 
+import logging
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+if TYPE_CHECKING:
+    from .core.participants import ParticipantResolver
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -65,6 +72,8 @@ class AppConfig(BaseSettings):
         env_file_encoding="utf-8",
         env_nested_delimiter="__",
         extra="ignore",
+        # CLI overrides rebuild the config from model_dump(), keyed by field name.
+        populate_by_name=True,
     )
 
     # ==========================================================================
@@ -74,6 +83,15 @@ class AppConfig(BaseSettings):
     participants: str = Field(
         default="",
         description="Comma-separated list of participant identities to process",
+    )
+
+    participants_map: str = Field(
+        default="",
+        alias="PARTICIPANTS_MAP",
+        description=(
+            "Participant map JSON file path or http(s) URL mapping identity "
+            "prefixes to participant names. Overrides PARTICIPANTS."
+        ),
     )
 
     room: str = Field(
@@ -482,6 +500,25 @@ class AppConfig(BaseSettings):
     def get_participant_set(self) -> set[str]:
         """Parse comma-separated participants into a set for fast lookup."""
         return set(self.get_participant_list())
+
+    def build_participant_resolver(self) -> "ParticipantResolver":
+        """Build the participant resolver from PARTICIPANTS_MAP or PARTICIPANTS.
+
+        Raises:
+            ParticipantMapError: If PARTICIPANTS_MAP is set but cannot be loaded
+        """
+        # Imported here: core/__init__ imports syncflow_service, which imports config.
+        from .core.participants import ParticipantResolver, load_participant_map
+
+        if self.participants_map:
+            if self.participants:
+                logger.warning(
+                    "Both PARTICIPANTS_MAP and PARTICIPANTS are set; "
+                    "PARTICIPANTS is ignored"
+                )
+            mapping = load_participant_map(self.participants_map)
+            return ParticipantResolver.from_map(mapping, source=self.participants_map)
+        return ParticipantResolver.from_identities(self.get_participant_list())
 
     def get_riva_server_list(self) -> list[str]:
         """Parse RIVA_SERVERS or fall back to single RIVA_SERVER."""

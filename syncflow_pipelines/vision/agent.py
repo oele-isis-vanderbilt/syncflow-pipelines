@@ -9,6 +9,7 @@ from livekit import api, rtc
 
 from ..config import AppConfig
 from ..core.artifacts import BaseArtifact
+from ..core.participants import ParticipantResolver
 from .frame_sampler import FrameSampler
 from .model_pool import ModelPool
 from .pipelines import create_pipeline
@@ -28,9 +29,18 @@ class VisionAgent:
     Artifacts are published to the 'agent-artifacts' topic as JSON.
     """
 
-    def __init__(self, config: AppConfig, session_id: str | None = None):
+    def __init__(
+        self,
+        config: AppConfig,
+        session_id: str | None = None,
+        participants: ParticipantResolver | None = None,
+    ):
         self.config = config
-        self.target_participants = config.get_participant_set()
+        self.target_participants = (
+            participants
+            if participants is not None
+            else config.build_participant_resolver()
+        )
         self._active_tasks: dict[str, asyncio.Task[None]] = {}
         self._model_pool = ModelPool(config)
         self._room: rtc.Room | None = None
@@ -156,7 +166,10 @@ class VisionAgent:
     def _on_participant_connected(self, participant: rtc.RemoteParticipant) -> None:
         """Handle new participant joining the room."""
         if participant.identity in self.target_participants:
-            logger.info("Target participant connected: %s", participant.identity)
+            logger.info(
+                "Target participant connected: %s",
+                self.target_participants.label(participant.identity),
+            )
             asyncio.create_task(self._subscribe_to_video_tracks(participant))
 
     def _on_participant_disconnected(self, participant: rtc.RemoteParticipant) -> None:
@@ -275,7 +288,11 @@ class VisionAgent:
                     frame=frame,
                     frame_index=frame_index,
                     timestamp_utc=datetime.now(timezone.utc),
-                    participant_id=participant.identity,
+                    participant_id=self.target_participants.resolve(
+                        participant.identity
+                    )
+                    or participant.identity,
+                    participant_identity=participant.identity,
                     track_id=track.sid,
                     room_name=self._room.name if self._room else "",
                     session_id=self._session_id,
