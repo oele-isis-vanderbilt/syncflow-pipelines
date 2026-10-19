@@ -22,8 +22,6 @@ class _DiarizedSpeechStream(aws.stt.SpeechStream):
     """Copies AWS speaker/channel labels onto SpeechData.speaker_id."""
 
     def _streaming_recognize_response_to_speech_data(self, resp):
-        if not resp.is_partial:
-            print(f"Received streaming response: {resp}")
         data = super()._streaming_recognize_response_to_speech_data(resp)
 
         speaker_id = None
