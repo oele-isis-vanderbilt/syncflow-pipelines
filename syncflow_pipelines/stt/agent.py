@@ -31,7 +31,9 @@ class AudioFrameTimestamp:
     def update(self, frame: rtc.AudioFrame) -> None:
         """Update timing from an audio frame."""
         if self.first_frame_time is None:
-            self.first_frame_time = time.time()
+            # Anchor at the start of the first frame's audio, as LiveKit's own
+            # voice pipeline does. Audio time 0.0 maps to this wall-clock time.
+            self.first_frame_time = time.time() - frame.duration
             self.sample_rate = frame.sample_rate
 
         self.total_samples += frame.samples_per_channel
@@ -52,6 +54,66 @@ class AudioFrameTimestamp:
             return None
         wall_time = self.first_frame_time + audio_offset_seconds
         return datetime.fromtimestamp(wall_time, tz=timezone.utc)
+
+
+# Rough speaking rate, used only when the provider gives no segment times.
+_ESTIMATED_SECONDS_PER_WORD = 0.3
+# Provider end time this far behind the audio we've pushed suggests its clock reset.
+_CLOCK_RESET_LAG_SECONDS = 5.0
+# Wall clock this far ahead of the audio we've pushed means frames stopped arriving.
+_FRAME_GAP_SECONDS = 2.0
+
+
+@dataclass(frozen=True)
+class SegmentTiming:
+    """Segment start/end in seconds on the audio timeline (0.0 = first frame)."""
+
+    audio_start_time: float
+    audio_end_time: float
+    source: str  # "provider" or "estimated"
+
+
+def resolve_segment_timing(
+    alternative: stt.SpeechData,
+    frame_tracker: AudioFrameTimestamp | None,
+    word_count: int,
+) -> SegmentTiming:
+    """Pick segment times for a transcript.
+
+    The STT plugins report start/end in seconds of audio since the first frame
+    pushed (plus LiveKit's retry offset), which is the same timeline as
+    `AudioFrameTimestamp`. Fall back to the audio pushed so far minus a
+    word-count estimate only when the provider gives no times.
+    """
+    if alternative.end_time > 0:
+        return SegmentTiming(
+            audio_start_time=max(0.0, alternative.start_time),
+            audio_end_time=alternative.end_time,
+            source="provider",
+        )
+
+    audio_end_time = (
+        frame_tracker.get_stream_duration_seconds() if frame_tracker else 0.0
+    )
+    return SegmentTiming(
+        audio_start_time=max(
+            0.0, audio_end_time - word_count * _ESTIMATED_SECONDS_PER_WORD
+        ),
+        audio_end_time=audio_end_time,
+        source="estimated",
+    )
+
+
+def word_time_seconds(value: float, offset: Any, *, milliseconds: bool) -> float:
+    """Convert a plugin word time to seconds on the audio timeline.
+
+    The Riva plugin adds its offset (seconds) to raw word times in
+    milliseconds without converting, so undo that for Riva.
+    """
+    if not milliseconds:
+        return float(value)
+    offset_s = float(offset) if isinstance(offset, (int, float)) else 0.0
+    return (float(value) - offset_s) / 1000.0 + offset_s
 
 
 logger = logging.getLogger(__name__)
@@ -88,7 +150,6 @@ class TranscriptionAgent:
         self._active_transcriptions: dict[str, asyncio.Task[None]] = {}
         self._provider: STTProvider | None = provider
         self._room: rtc.Room | None = None
-        self._stream_start_times: dict[str, float] = {}
         self._frame_timestamps: dict[str, AudioFrameTimestamp] = {}
         self._session_id = session_id
 
@@ -219,8 +280,7 @@ class TranscriptionAgent:
             task = self._active_transcriptions.pop(participant.identity)
             task.cancel()
 
-        # Clean up stream start time and frame timestamps
-        self._stream_start_times.pop(participant.identity, None)
+        # Clean up frame timestamps
         self._frame_timestamps.pop(participant.identity, None)
 
     def _on_track_subscribed(
@@ -244,7 +304,6 @@ class TranscriptionAgent:
 
         # Start transcription if not already running
         if participant.identity not in self._active_transcriptions:
-            self._stream_start_times[participant.identity] = time.time()
             self._frame_timestamps[participant.identity] = AudioFrameTimestamp()
             task = asyncio.create_task(
                 self._transcribe_track(participant, track, publication)
@@ -369,7 +428,6 @@ class TranscriptionAgent:
         if self._room is None:
             return
 
-        stream_start = self._stream_start_times.get(participant.identity, time.time())
         event_count = 0
 
         logger.info("Waiting for transcription events from %s...", participant.identity)
@@ -388,7 +446,6 @@ class TranscriptionAgent:
                         event,
                         participant,
                         track,
-                        stream_start,
                         is_final=True,
                         endpoint=endpoint,
                     )
@@ -397,7 +454,6 @@ class TranscriptionAgent:
                         event,
                         participant,
                         track,
-                        stream_start,
                         is_final=False,
                         endpoint=endpoint,
                     )
@@ -420,7 +476,6 @@ class TranscriptionAgent:
         event: stt.SpeechEvent,
         participant: rtc.RemoteParticipant,
         track: rtc.Track,
-        stream_start: float,
         is_final: bool,
         endpoint: str,
     ) -> None:
@@ -438,18 +493,18 @@ class TranscriptionAgent:
         if not transcript_text:
             return
 
-        # Calculate timing relative to stream start
-        current_time = time.time()
-        audio_end_time = current_time - stream_start
-
-        # Estimate start time based on text length (rough approximation)
-        # This is a simplification; actual timing comes from STT if available
-        words_count = len(transcript_text.split())
-        estimated_duration = words_count * 0.3  # ~300ms per word average
-        audio_start_time = max(0.0, audio_end_time - estimated_duration)
-
-        # Calculate track timestamps (microseconds from stream start)
+        # Segment times on the audio timeline (seconds since the first frame),
+        # taken from the STT provider when it reports them.
         frame_tracker = self._frame_timestamps.get(participant.identity)
+        timing = resolve_segment_timing(
+            best_alternative, frame_tracker, len(transcript_text.split())
+        )
+        audio_start_time = timing.audio_start_time
+        audio_end_time = timing.audio_end_time
+        if is_final:
+            self._log_timing_diagnostics(participant.identity, timing, frame_tracker)
+
+        # Convert to microseconds and to wall-clock UTC (first frame + offset)
         track_timestamp_start: int | None = None
         track_timestamp_end: int | None = None
         track_timestamp_start_utc: datetime | None = None
@@ -470,6 +525,7 @@ class TranscriptionAgent:
         # Extract word-level info if available
         # LiveKit uses TimedString which extends str - the word IS the string value
         words: list[WordInfo] | None = None
+        riva_word_times = self._provider.provider_string == "nvidia-riva"
         if hasattr(best_alternative, "words") and best_alternative.words:
             words = []
             for w in best_alternative.words:
@@ -487,6 +543,13 @@ class TranscriptionAgent:
                 end_time = getattr(w, "end_time", 0.0)
                 if not isinstance(end_time, (int, float)):
                     end_time = 0.0
+                offset = getattr(w, "start_time_offset", 0.0)
+                start_time = word_time_seconds(
+                    start_time, offset, milliseconds=riva_word_times
+                )
+                end_time = word_time_seconds(
+                    end_time, offset, milliseconds=riva_word_times
+                )
 
                 words.append(
                     WordInfo(
@@ -556,6 +619,48 @@ class TranscriptionAgent:
             endpoint,
             speaker_info,
         )
+
+    def _log_timing_diagnostics(
+        self,
+        participant_identity: str,
+        timing: SegmentTiming,
+        frame_tracker: AudioFrameTimestamp | None,
+    ) -> None:
+        """Compare provider times with our own clocks to spot drift."""
+        if frame_tracker is None or frame_tracker.first_frame_time is None:
+            return
+
+        sample_clock = frame_tracker.get_stream_duration_seconds()
+        wall_clock = time.time() - frame_tracker.first_frame_time
+        lag = sample_clock - timing.audio_end_time
+
+        logger.debug(
+            "Timing for %s: segment=%.3f-%.3fs source=%s sample_clock=%.3fs "
+            "wall_clock=%.3fs lag=%.3fs",
+            participant_identity,
+            timing.audio_start_time,
+            timing.audio_end_time,
+            timing.source,
+            sample_clock,
+            wall_clock,
+            lag,
+        )
+
+        if timing.source == "provider" and lag > _CLOCK_RESET_LAG_SECONDS:
+            logger.warning(
+                "STT segment end (%.3fs) is %.3fs behind audio pushed for %s; "
+                "provider clock may have reset",
+                timing.audio_end_time,
+                lag,
+                participant_identity,
+            )
+        if wall_clock - sample_clock > _FRAME_GAP_SECONDS:
+            logger.warning(
+                "Wall clock is %.3fs ahead of audio received for %s; "
+                "frames stopped arriving (mute or network gap), UTC times will run early",
+                wall_clock - sample_clock,
+                participant_identity,
+            )
 
     def _get_language_code(self) -> str:
         """Get the language code based on the configured provider."""

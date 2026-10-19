@@ -175,30 +175,32 @@ class TranscriptArtifact(BaseArtifact):
         description="STT provider (nvidia-riva, aws-transcribe)",
     )
 
-    # Audio timing (relative to stream start)
+    # Audio timing: seconds since the first audio frame, from the STT provider
     audio_start_time: float = Field(
-        description="Audio segment start time in seconds from stream start",
+        description="Segment start in seconds since the first audio frame "
+        "(STT provider timing when available)",
     )
     audio_end_time: float = Field(
-        description="Audio segment end time in seconds from stream start",
+        description="Segment end in seconds since the first audio frame "
+        "(STT provider timing when available)",
     )
 
-    # LiveKit track timestamps (for precise synchronization)
+    # Same segment times in microseconds, and as wall-clock UTC
     track_timestamp_start: int | None = Field(
         default=None,
-        description="LiveKit track timestamp at audio segment start (microseconds)",
+        description="Segment start in microseconds since the first audio frame",
     )
     track_timestamp_end: int | None = Field(
         default=None,
-        description="LiveKit track timestamp at audio segment end (microseconds)",
+        description="Segment end in microseconds since the first audio frame",
     )
     track_timestamp_start_utc: datetime | None = Field(
         default=None,
-        description="UTC datetime derived from track timestamp at segment start",
+        description="Wall-clock UTC time the speech segment started",
     )
     track_timestamp_end_utc: datetime | None = Field(
         default=None,
-        description="UTC datetime derived from track timestamp at segment end",
+        description="Wall-clock UTC time the speech segment ended",
     )
 
     # Transcript data
