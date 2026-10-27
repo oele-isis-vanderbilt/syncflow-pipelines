@@ -27,6 +27,16 @@ from ..config import SyncFlowConfig, AppConfig
 logger = logging.getLogger(__name__)
 
 
+@dataclass(frozen=True)
+class SessionContext:
+    """Session and project details passed to the agent factory."""
+
+    session_id: str
+    session_name: str  # LiveKit room name
+    project_id: str | None = None
+    project_name: str | None = None
+
+
 @dataclass
 class SessionMessage:
     """Parsed session notification from RabbitMQ."""
@@ -59,7 +69,7 @@ class SyncFlowService:
         self,
         syncflow_config: SyncFlowConfig,
         app_config: AppConfig,
-        agent_factory: Callable[[str, str, str, str], Awaitable[None]],
+        agent_factory: Callable[[str, str, SessionContext], Awaitable[None]],
         pipeline_type: str = "stt",
     ):
         """Initialize the SyncFlow service.
@@ -68,7 +78,7 @@ class SyncFlowService:
             syncflow_config: SyncFlow API and RabbitMQ configuration
             app_config: Application configuration for agent creation
             agent_factory: Async function to create and run an agent.
-                          Called with (token, livekit_url, room_name, session_id).
+                          Called with (token, livekit_url, session_context).
             pipeline_type: Type of pipeline ("stt" or "vision") for queue naming
         """
         self.syncflow_config = syncflow_config
@@ -78,6 +88,8 @@ class SyncFlowService:
 
         self._client: ProjectClient | None = None
         self._device: DeviceResponse | None = None
+        self._project_id: str | None = syncflow_config.project_id
+        self._project_name: str | None = None
         self._connection: aio_pika.abc.AbstractRobustConnection | None = None
         self._channel: aio_pika.abc.AbstractChannel | None = None
         self._active_sessions: dict[str, asyncio.Task] = {}
@@ -104,6 +116,9 @@ class SyncFlowService:
                 api_secret=self.syncflow_config.api_secret,
             )
 
+            # Project name is part of the metrics upload path
+            await self._load_project_details()
+
             # 2. Register device
             await self._register_device()
 
@@ -120,6 +135,21 @@ class SyncFlowService:
             raise
         finally:
             await self._cleanup()
+
+    async def _load_project_details(self) -> None:
+        """Fetch the project name and ID (used in the metrics S3 path)."""
+        if self._client is None:
+            return
+        try:
+            project = await self._client.get_project_details()
+            self._project_id = project.id or self._project_id
+            self._project_name = project.name
+            logger.info("Project: %s (%s)", self._project_name, self._project_id)
+        except Exception:
+            logger.warning(
+                "Could not fetch project details; metrics path will use a placeholder name",
+                exc_info=True,
+            )
 
     async def _register_device(self) -> None:
         """Register this device with SyncFlow API."""
@@ -274,13 +304,19 @@ class SyncFlowService:
                 )
                 return
 
+            context = SessionContext(
+                session_id=session.session_id,
+                session_name=session.session_name,
+                project_id=self._project_id,
+                project_name=self._project_name,
+            )
+
             # Start agent task for this session
             task = asyncio.create_task(
                 self._run_agent_with_error_handling(
-                    session.session_id,
+                    context,
                     token_response.token,
                     token_response.livekit_server_url,
-                    session.session_name,
                 )
             )
             self._active_sessions[session.session_id] = task
@@ -294,14 +330,14 @@ class SyncFlowService:
 
     async def _run_agent_with_error_handling(
         self,
-        session_id: str,
+        context: SessionContext,
         token: str,
         livekit_url: str,
-        room_name: str,
     ) -> None:
         """Run agent with error handling and cleanup."""
+        session_id = context.session_id
         try:
-            await self.agent_factory(token, livekit_url, room_name, session_id)
+            await self.agent_factory(token, livekit_url, context)
         except asyncio.CancelledError:
             logger.info("Agent cancelled for session: %s", session_id)
         except Exception:

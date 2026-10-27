@@ -12,7 +12,7 @@ from .artifacts import (
     EmotionArtifact,
     FaceEmotionArtifact,
 )
-from .syncflow_service import SyncFlowService, SessionMessage
+from .syncflow_service import SyncFlowService, SessionContext, SessionMessage
 
 __all__ = [
     "ArtifactKind",
@@ -27,4 +27,5 @@ __all__ = [
     "FaceEmotionArtifact",
     "SyncFlowService",
     "SessionMessage",
+    "SessionContext",
 ]
