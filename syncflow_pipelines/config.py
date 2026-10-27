@@ -35,6 +35,17 @@ class SyncFlowConfig:
     rabbitmq_url: str
 
 
+@dataclass
+class S3Config:
+    """S3 (or S3-compatible) bucket for pipeline metrics (built from AppConfig)."""
+
+    access_key: str
+    secret_key: str
+    bucket: str
+    region: str | None = None
+    endpoint: str | None = None
+
+
 class LiveKitConfig(BaseSettings):
     """LiveKit server configuration."""
 
@@ -488,8 +499,49 @@ class AppConfig(BaseSettings):
     )
 
     # ==========================================================================
+    # Pipeline Metrics Settings
+    # ==========================================================================
+
+    metrics_enabled: bool = Field(
+        default=True,
+        alias="METRICS_ENABLED",
+        description="Record pipeline metrics and upload them at session end",
+    )
+    metrics_sample_interval: float = Field(
+        default=5.0,
+        alias="METRICS_SAMPLE_INTERVAL",
+        description="Seconds between system/network metric samples",
+    )
+    metrics_output_dir: str = Field(
+        default="./data/metrics",
+        alias="METRICS_OUTPUT_DIR",
+        description="Local directory for metrics (explicit mode, or when S3 upload fails)",
+    )
+    s3_access_key: str | None = Field(default=None, alias="S3_ACCESS_KEY")
+    s3_secret_key: str | None = Field(default=None, alias="S3_SECRET_KEY")
+    s3_endpoint: str | None = Field(
+        default=None,
+        alias="S3_ENDPOINT",
+        description="S3-compatible endpoint URL (empty for AWS S3)",
+    )
+    s3_region: str | None = Field(default=None, alias="S3_REGION")
+    s3_bucket: str | None = Field(default=None, alias="S3_BUCKET")
+
+    # ==========================================================================
     # Helper Methods
     # ==========================================================================
+
+    def get_s3_config(self) -> S3Config | None:
+        """Build S3Config if the access key, secret key and bucket are set."""
+        if not all([self.s3_access_key, self.s3_secret_key, self.s3_bucket]):
+            return None
+        return S3Config(
+            access_key=self.s3_access_key,
+            secret_key=self.s3_secret_key,
+            bucket=self.s3_bucket,
+            region=self.s3_region or None,
+            endpoint=self.s3_endpoint or None,
+        )
 
     def get_participant_list(self) -> list[str]:
         """Parse comma-separated participants into a list."""

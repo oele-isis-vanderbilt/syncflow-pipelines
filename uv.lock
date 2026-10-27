@@ -3562,11 +3562,13 @@ version = "0.2.0"
 source = { editable = "." }
 dependencies = [
     { name = "aio-pika" },
+    { name = "aiobotocore" },
     { name = "aiohttp" },
     { name = "livekit" },
     { name = "numpy" },
     { name = "online-emotion-detection" },
     { name = "online-face-detection" },
+    { name = "psutil" },
     { name = "pydantic-settings" },
     { name = "rich" },
     { name = "syncflow" },
@@ -3602,6 +3604,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "aio-pika", specifier = ">=9.0" },
+    { name = "aiobotocore", specifier = ">=2.13" },
     { name = "aiohttp", specifier = ">=3.9" },
     { name = "aws-sdk-transcribe-streaming", marker = "extra == 'aws'" },
     { name = "livekit", specifier = ">=0.13" },
@@ -3612,6 +3615,7 @@ requires-dist = [
     { name = "online-emotion-detection", extras = ["trt", "torch", "client"], marker = "extra == 'vision'", specifier = ">=0.2" },
     { name = "online-face-detection", specifier = "==0.3.2" },
     { name = "online-face-detection", extras = ["trt", "torch", "client"], marker = "extra == 'vision'", specifier = ">=0.2" },
+    { name = "psutil", specifier = ">=5.9" },
     { name = "pydantic-settings", specifier = ">=2.0" },
     { name = "rich", specifier = ">=13.0" },
     { name = "syncflow", git = "https://github.com/oele-isis-vanderbilt/syncflow-python-client.git" },
