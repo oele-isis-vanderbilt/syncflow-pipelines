@@ -166,6 +166,21 @@ EMOTION_SERVICE_URLS=http://gpu0:8002,http://gpu1:8002
 
 *Required only when using the `listen` command.
 
+#### Pipeline Metrics Settings (STT)
+
+| Variable | Required | Description |
+|----------|----------|-------------|
+| `METRICS_ENABLED` | No | Record pipeline metrics (default `true`) |
+| `METRICS_SAMPLE_INTERVAL` | No | Seconds between system/network samples (default `5`) |
+| `METRICS_OUTPUT_DIR` | No | Local directory for metrics in explicit mode, or if the S3 upload fails (default `./data/metrics`) |
+| `S3_ACCESS_KEY` | Yes** | S3 access key |
+| `S3_SECRET_KEY` | Yes** | S3 secret key |
+| `S3_BUCKET` | Yes** | Bucket name |
+| `S3_REGION` | No | Bucket region |
+| `S3_ENDPOINT` | No | S3-compatible endpoint (e.g. MinIO); leave empty for AWS S3 |
+
+**Needed for upload. Without them, metrics are written under `METRICS_OUTPUT_DIR`. On ECS these come from the `syncflow-aws-transcribe-staging` secret.
+
 ## Usage
 
 ### Validate Configuration
@@ -285,6 +300,38 @@ Options:
   ]
 }
 ```
+
+## Pipeline Metrics
+
+In `listen` mode, the STT pipeline records metrics for each session. When the session ends (stop message, shutdown, or room disconnect), it uploads them to:
+
+```
+<S3_BUCKET>/<PROJECT_NAME>-<PROJECT_ID>/<SESSION_NAME>/pipeline-metrics/pipeline.json
+```
+
+In explicit mode (`start --room`), the file goes to `METRICS_OUTPUT_DIR/<ROOM>/pipeline-metrics/pipeline.json`.
+
+Top-level sections:
+
+| Section | Contents |
+|---------|----------|
+| `pipeline` | Summary: `which`, `provider`, `start_time`, `end_time`, `no_of_participants`, `rejoins`, `avg_cpu_pct` (% of one core), `avg_latency_ms`, `avg_processing_ms` |
+| `session` | Session/project IDs and names, room, provider, language, end reason |
+| `host` | Hostname, platform, package version, CPU count/limit, memory, ECS task ARN |
+| `system` | Process CPU, memory, threads, FDs, host network, event-loop lag: a summary plus a timeseries |
+| `aggregate` | All participants combined |
+| `participants` | One record per **resolved participant ID** (the same `participant_id` as in transcript artifacts), with `totals` and one entry in `segments` per join |
+
+Each participant's `totals`, and each segment, has these groups:
+
+- `presence`: joins, rejoins, connected seconds, presence ratio
+- `audio`: frames, seconds, gaps, speech seconds
+- `network`: inbound RTP bytes, packets, loss, jitter, concealment, bitrate, agent link RTT
+- `latency`: final, interim and first-interim latency, finalization, plugin queue, publish, end-to-end. Each is given as count/min/mean/p50/p90/p95/p99/max in ms.
+- `transcripts`: counts, words, confidence, timing source, warnings
+- `processing`: attributed processing time and an estimated CPU share
+
+Final latency is measured from when the audio frame holding a segment's end arrived to when the final transcript was received.
 
 ## Package Structure
 

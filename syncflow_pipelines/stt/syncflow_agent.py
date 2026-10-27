@@ -6,14 +6,21 @@ by the SyncFlow API instead of self-signed tokens.
 
 import asyncio
 import logging
+from collections.abc import Callable
 
 from livekit import rtc
 
-from .agent import TranscriptionAgent
 from ..config import AppConfig
+from ..core.metrics import SessionMetricsCollector
+from ..core.metrics_upload import build_metrics_key, upload_metrics, write_local
 from ..core.participants import ParticipantResolver
+from ..core.syncflow_service import SessionContext
+from .agent import TranscriptionAgent
 
 logger = logging.getLogger(__name__)
+
+# Upper bound on time spent saving metrics at session end (ECS stopTimeout is 120s).
+_METRICS_SAVE_TIMEOUT_S = 60.0
 
 
 class SyncFlowAgentRunner:
@@ -41,6 +48,7 @@ class SyncFlowAgentRunner:
         livekit_url: str,
         room_name: str,
         session_id: str | None = None,
+        context: SessionContext | None = None,
     ) -> None:
         """Run the transcription agent using a pre-generated token.
 
@@ -52,10 +60,16 @@ class SyncFlowAgentRunner:
             livekit_url: LiveKit server URL from SyncFlow API
             room_name: Name of the room being joined (for logging)
             session_id: Optional SyncFlow session ID for artifact tracking
+            context: Session and project details, used for the metrics path
         """
         agent = TranscriptionAgent(
             self.config, session_id=session_id, participants=self.participants
         )
+        # Key metrics by the same participant ID the agent writes into artifacts.
+        metrics = self._create_metrics(
+            agent.participant_id, room_name, session_id, context
+        )
+        agent._metrics = metrics
 
         logger.info(
             "Connecting to room '%s' via SyncFlow token (server: %s)",
@@ -88,3 +102,64 @@ class SyncFlowAgentRunner:
             if room.connection_state == rtc.ConnectionState.CONN_CONNECTED:
                 await room.disconnect()
                 logger.info("Disconnected from room: %s", room_name)
+            if metrics is not None:
+                # Shield so a second cancel during shutdown doesn't drop the upload.
+                save = asyncio.ensure_future(
+                    self._save_metrics(metrics, agent.end_reason, room_name, context)
+                )
+                try:
+                    await asyncio.wait_for(
+                        asyncio.shield(save), _METRICS_SAVE_TIMEOUT_S
+                    )
+                except (TimeoutError, asyncio.CancelledError):
+                    logger.warning("Saving metrics for %s did not finish", room_name)
+                except Exception:
+                    logger.exception("Failed to save metrics for %s", room_name)
+
+    def _create_metrics(
+        self,
+        resolve: Callable[[str], str],
+        room_name: str,
+        session_id: str | None,
+        context: SessionContext | None,
+    ) -> SessionMetricsCollector | None:
+        if not self.config.metrics_enabled:
+            return None
+        return SessionMetricsCollector(
+            resolve=resolve,
+            pipeline="stt",
+            session_id=session_id,
+            session_name=context.session_name if context else room_name,
+            project_id=context.project_id if context else None,
+            project_name=context.project_name if context else None,
+            sample_interval=self.config.metrics_sample_interval,
+        )
+
+    async def _save_metrics(
+        self,
+        metrics: SessionMetricsCollector,
+        end_reason: str,
+        room_name: str,
+        context: SessionContext | None,
+    ) -> None:
+        """Upload the session's metrics to S3, falling back to a local file."""
+        doc = metrics.finalize(end_reason=end_reason)
+        key = build_metrics_key(
+            metrics.project_name,
+            metrics.project_id,
+            context.session_name if context else room_name,
+        )
+        s3 = self.config.get_s3_config()
+        if s3 is not None:
+            try:
+                await upload_metrics(doc, s3, key)
+                return
+            except Exception:
+                logger.exception(
+                    "S3 upload of metrics failed (s3://%s/%s); writing locally",
+                    s3.bucket,
+                    key,
+                )
+        else:
+            logger.warning("S3 is not configured; writing metrics locally")
+        write_local(doc, self.config.metrics_output_dir, key)

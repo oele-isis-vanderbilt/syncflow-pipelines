@@ -333,7 +333,7 @@ def _run_syncflow_mode(
     participants: ParticipantResolver,
 ) -> None:
     """Run the agent in SyncFlow service mode (RabbitMQ listening)."""
-    from .core.syncflow_service import SyncFlowService
+    from .core.syncflow_service import SessionContext, SyncFlowService
 
     # Create agent factory based on pipeline type
     if pipeline == PipelineType.STT:
@@ -342,10 +342,14 @@ def _run_syncflow_mode(
         agent_runner = SyncFlowAgentRunner(config, participants)
 
         async def agent_factory(
-            token: str, livekit_url: str, room_name: str, session_id: str
+            token: str, livekit_url: str, context: SessionContext
         ) -> None:
             await agent_runner.run_with_token(
-                token, livekit_url, room_name, session_id=session_id
+                token,
+                livekit_url,
+                context.session_name,
+                session_id=context.session_id,
+                context=context,
             )
 
         pipeline_type = "stt"
@@ -355,10 +359,10 @@ def _run_syncflow_mode(
         agent_runner = SyncFlowVisionAgentRunner(config, participants)
 
         async def agent_factory(
-            token: str, livekit_url: str, room_name: str, session_id: str
+            token: str, livekit_url: str, context: SessionContext
         ) -> None:
             await agent_runner.run_with_token(
-                token, livekit_url, room_name, session_id=session_id
+                token, livekit_url, context.session_name, session_id=context.session_id
             )
 
         pipeline_type = "vision"
@@ -571,8 +575,18 @@ def _run_explicit_mode(
     if pipeline == PipelineType.STT:
         from .stt.agent import TranscriptionAgent
 
-        agent = TranscriptionAgent(config, participants=participants)
+        metrics = None
+        if config.metrics_enabled:
+            from .core.metrics import SessionMetricsCollector
+
+            metrics = SessionMetricsCollector(
+                resolve=lambda identity: participants.resolve(identity) or identity,
+                session_name=room_name,
+                sample_interval=config.metrics_sample_interval,
+            )
+        agent = TranscriptionAgent(config, participants=participants, metrics=metrics)
     else:
+        metrics = None
         from .vision.agent import VisionAgent
 
         agent = VisionAgent(config, participants=participants)
@@ -605,6 +619,19 @@ def _run_explicit_mode(
                 await task
             except asyncio.CancelledError:
                 pass
+
+        if metrics is not None:
+            from .core.metrics_upload import local_metrics_key, write_local
+
+            try:
+                doc = metrics.finalize(end_reason=agent.end_reason)
+                write_local(
+                    doc,
+                    config.metrics_output_dir,
+                    local_metrics_key(room_name),
+                )
+            except Exception:
+                logging.getLogger(__name__).exception("Failed to write metrics")
 
     try:
         asyncio.run(run())
