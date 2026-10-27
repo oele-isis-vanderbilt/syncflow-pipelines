@@ -179,7 +179,7 @@ EMOTION_SERVICE_URLS=http://gpu0:8002,http://gpu1:8002
 | `S3_REGION` | No | Bucket region |
 | `S3_ENDPOINT` | No | S3-compatible endpoint (e.g. MinIO); leave empty for AWS S3 |
 
-**Needed for upload. Without them, metrics are written under `METRICS_OUTPUT_DIR`. On ECS these come from the `BUCKET_CREDENTIALS` secret.
+**Needed for upload. Without them, metrics are written under `METRICS_OUTPUT_DIR`. On ECS these come from the `syncflow-aws-transcribe-staging` secret.
 
 ## Usage
 
